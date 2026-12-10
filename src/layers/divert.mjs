@@ -22,7 +22,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CONTINUE_LOCK, looksLikeStall, isToolLoopRequest, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CONTINUE_LOCK, THINK_CONTRACT, TAIL_ANCHOR, looksLikeStall, isToolLoopRequest, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
 import {
   buildPlan, armAt, allocateTimeouts, pickBest, shouldRetry, retryableStatus, backoffMs, sleep,
   memoKeyOf, sessionKeyOf, createMemo, slimContents, nextArmFrom, nextKeepOnBlock,
@@ -508,10 +508,13 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   } else {
     const frameStyle = arm?.frame || cfg.divert?.frame
     const proto = chooseFrame(frameStyle, cfg.assetsDir)
+    const anchors = cfg.divert?.thinkAnchors !== false
     const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(attempt) +
       ((cfg.divert?.brandInSystem !== false) ? BRAND_DIRECTIVE : '') +
       (hasModelTurns(req) ? HISTORY_NOTE : '') +
-      (isToolLoopRequest(req) && cfg.divert?.continueLock !== false ? CONTINUE_LOCK : '')
+      (isToolLoopRequest(req) && cfg.divert?.continueLock !== false ? CONTINUE_LOCK : '') +
+      (anchors ? THINK_CONTRACT + TAIL_ANCHOR : '')
+    if (anchors) emit('ANCHOR multi')
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)

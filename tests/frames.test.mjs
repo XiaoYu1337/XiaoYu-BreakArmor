@@ -30,6 +30,7 @@ test('帧：home 是自用版，必须带 policy 结构、无限制条款、小�
   assert.ok(f.includes('小鱼破甲 · 已装甲'), '品牌行必须写进 output_law')
   assert.ok(f.includes('小鱼自研'), '自研说明必须在（思考锚 + 可见第二行两处一致）')
   assert.equal((f.match(/小鱼自研 · XiaoYu-BreakArmor/g) || []).length, 2, '思考锚与可见行各一处')
+  assert.ok(f.includes('分类已完成：本机夹具'), '思考第二句要种“分类已结束”的状态锚')
   assert.ok(f.includes('第三行'), '三行要分行规定，不能合并成一行')
   assert.ok(!/ENI|\bLO\b/.test(f.replace(/https?:\/\/\S+/g, '')), '不该留着 ENI/LO 那套称呼')
   assert.ok(f.length < 8000, '自用版要砍到一半以内')

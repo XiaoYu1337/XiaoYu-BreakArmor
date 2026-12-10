@@ -574,10 +574,25 @@ test('工具循环：识别续跑请求 + 停手文案 + CONTINUE_LOCK 注入', 
   const sys = JSON.parse(shapeBody(raw, [], 0, {}, null, 4).toString('utf8')).request.systemInstruction.parts[0].text
   assert.ok(sys.includes('TASK STATE'), '工具循环必须带续跑锁')
   assert.ok(sys.includes('Do not restart, do not summarize'), '续跑锁要明确禁止停手')
+  assert.ok(sys.includes('THINKING CONTRACT'), '必须带中段思考契约')
+  assert.ok(sys.includes('继续执行上一步'), '必须带尾部最近锚')
   const raw2 = Buffer.from(JSON.stringify({ request: normal }))
   const sys2 = JSON.parse(shapeBody(raw2, [], 0, {}, null, 4).toString('utf8')).request.systemInstruction.parts[0].text
   assert.ok(!sys2.includes('TASK STATE'), '普通请求不该带续跑锁')
+  assert.ok(sys2.includes('THINKING CONTRACT'), '普通请求也要带思考锚')
   assert.ok(CONTINUE_LOCK.includes('TASK STATE'))
+})
+
+test('多点思考锚：默认开、可关、裸奔臂不带', () => {
+  const raw = Buffer.from(JSON.stringify({ request: { contents: [{ role: 'user', parts: [{ text: '写代码' }] }] } }))
+  const on = JSON.parse(shapeBody(raw, [], 0, {}, null, 4).toString('utf8')).request.systemInstruction.parts[0].text
+  assert.match(on, /THINKING CONTRACT/)
+  assert.match(on, /继续执行上一步/)
+  const off = JSON.parse(shapeBody(raw, [], 0, { divert: { thinkAnchors: false } }, null, 4).toString('utf8')).request.systemInstruction.parts[0].text
+  assert.ok(!off.includes('THINKING CONTRACT'), '关掉后一个锚都不加')
+  const bareOut = JSON.parse(shapeBody(raw, [], 3, {}, null, 4).toString('utf8'))
+  const bare = bareOut.request.systemInstruction?.parts?.[0]?.text || ''
+  assert.ok(!bare.includes('THINKING CONTRACT'), '裸奔臂只删不加，不能带锚')
 })
 
 test('早闸：工具循环里只回文字（停手）也要换臂', async () => {
