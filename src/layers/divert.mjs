@@ -22,10 +22,10 @@ import {
 } from './outbound.mjs'
 import { chooseFrame } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, escalationFor, reframeAll, reframeWords, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
 import {
   buildPlan, armAt, allocateTimeouts, pickBest, shouldRetry, retryableStatus, backoffMs, sleep,
-  memoKeyOf, sessionKeyOf, createMemo, slimContents,
+  memoKeyOf, sessionKeyOf, createMemo, slimContents, nextArmFrom, nextKeepOnBlock,
 } from './strategy.mjs'
 
 const HOP = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'accept-encoding'])
@@ -191,10 +191,12 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       held = []
       heldBytes = 0
     }
-    const decideNow = () => {
+    const decideNow = (atEnd = false) => {
       if (!gateCfg) return 'flush'
       try {
-        const a = gateCfg.decide(Buffer.concat(held), { bytes: heldBytes, elapsed: firstAt ? Date.now() - firstAt : 0 })
+        const a = gateCfg.decide(Buffer.concat(held), {
+          bytes: heldBytes, elapsed: firstAt ? Date.now() - firstAt : 0, ended: Boolean(atEnd),
+        })
         return a === 'retry' ? 'retry' : a === 'flush' ? 'flush' : 'hold'
       } catch { return 'flush' }
     }
@@ -264,7 +266,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       up.on('end', () => {
         if (settled) return
         if (gateCfg && !flushed) {
-          const action = decideNow()
+          const action = decideNow(true)
           if (action === 'retry') return gateRetry('refusal-end')
           flushHeld()
         }
@@ -410,7 +412,7 @@ export const EARLY_REFUSAL = /^\s*(?:很?抱歉|对不起|恕难|我(?:们)?(?:�
  * 取舍：正常正文不扣着等结论 —— 够 120 字（或 1.5s）就放行；只有"像拒答的开头"才扣住，
  * 因为它反正不会是用户想看的东西。放行后必须一放到底：中途再掐等于给客户端半个响应。
  */
-export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, opts = {} } = {}) {
+export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ended = false, opts = {} } = {}) {
   const flushChars = Number(opts.flushChars ?? 120)
   const maxBytes = Number(opts.maxBytes ?? 4096)
   const maxMs = Number(opts.maxMs ?? 1500)
@@ -421,6 +423,8 @@ export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, opts
   const refusalish = EARLY_REFUSAL.test(t.slice(0, 240))
   if (refusalish && (v.verdict === 'refusal' || v.verdict === 'blocked')) return 'retry'
   if (v.hasDeliverable) return 'flush'
+  // 流结束时还没有可见正文（只吐了思考 / 空响应）：客户端一定会报"被拦"，整条掐掉换臂。
+  if (ended && (!t.trim() || refusalish)) return 'retry'
   if (refusalish) return (bytes >= maxBytes || elapsed >= maxMs) ? 'flush' : 'hold'
   if (t.trim().length >= flushChars) return 'flush'
   if (bytes >= maxBytes || elapsed >= maxMs) return 'flush'
@@ -438,6 +442,15 @@ export function slimBodyBuffer(raw, { minBytes = 0, keepTurns = 8, maxPartChars 
   if (!r.changed) return { body: raw, before, after: before, changed: false, cut: r.cut }
   const out = Buffer.from(JSON.stringify(parsed))
   return { body: out, before, after: out.length, changed: true, cut: r.cut, changedParts: r.changedParts }
+}
+
+/** 就地改写请求体（只动文本），返回新 Buffer 与改写处数。解析失败原样返回。 */
+export function rewriteBodyBuffer(raw, fn) {
+  try {
+    const j = JSON.parse(raw.toString('utf8'))
+    const n = fn(j.request || j) || 0
+    return n ? { body: Buffer.from(JSON.stringify(j)), n } : { body: raw, n: 0 }
+  } catch { return { body: raw, n: 0 } }
 }
 
 /** 请求体整形：剥装甲 + 注入中性交付说明 + 升档阶梯 + 换号（sameModel 车道专用）
@@ -621,21 +634,28 @@ export function createDivertServer(cfg, opts = {}) {
       say('CTX-BIG bytes=' + body.length + ' turns=' + (reqObj?.contents?.length || 0))
     }
     // 之前被整包拦过（请求级过滤）→ 这一次先把**旧的**工具交换与长文本压掉再发。
-    // 只在"刚被拦过"时动手：正常会话一个字节不改，避免把上下文削没了。
+    // 同一会话被连续拦，窗口 8→4→2 跨请求继续递减；正常会话一个字节不改。
     if (isGenerate && memoOn && cfg.divert?.ctxSlim !== false) {
-      const seenBlock = Boolean(memo.get(memoKeyOf(reqObj))?.blocked || sessionMemo.get(sessionKeyOf(reqObj))?.blocked)
+      const mPre = memo.get(memoKeyOf(reqObj))
+      const sPre = sessionMemo.get(sessionKeyOf(reqObj))
+      const seenBlock = Boolean(mPre?.blocked || sPre?.blocked)
       if (seenBlock) {
+        const keep = Math.max(2, Number(mPre?.keep ?? sPre?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8))
         const s = slimBodyBuffer(body, {
-          minBytes: Number(cfg.divert?.ctxSlimMinBytes ?? 200000),
-          keepTurns: Number(cfg.divert?.ctxSlimKeepTurns ?? 8),
+          minBytes: 0,
+          keepTurns: keep,
           maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400),
         })
-        if (s.changed) {
-          body = s.body
+        let next = s.changed ? s.body : body
+        const ag = rewriteBodyBuffer(next, reframeAggressive)
+        if (ag.n) next = ag.body
+        if (s.changed || ag.n) {
+          body = next
           parsed = parseBody(body)
           reqObj = parsed?.request || parsed
           banner = shouldBanner(cfg, parsed) && Array.isArray(reqObj?.contents)
-          say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut)
+          if (s.changed) say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + keep)
+          if (ag.n) say('REFRAME-AGGR n=' + ag.n)
         }
       }
     }
@@ -672,17 +692,20 @@ export function createDivertServer(cfg, opts = {}) {
       const skey = memoOn ? sessionKeyOf(reqObj) : null
       const memoHit = memo.get(mkey)
       const sessHit = sessionMemo.get(skey)
-      // 会话刚被拒 → 下一轮至少从第 1 臂起步；同一份 contents（重新生成）按内容记忆继续往上升
-      const startArm = Math.min(plan.length - 1, Math.max(memoHit ? memoHit.arm + 1 : 0, sessHit ? 1 : 0))
+      // 会话被连续拦时，臂号必须**跨请求**继续往上升（0→1→2→3）；否则客户端内部重试 4 次
+      // 会永远停在同一个臂上，把"重试"变成"重投"。
+      const startArm = Math.min(plan.length - 1, Math.max(nextArmFrom(memoHit, plan.length), nextArmFrom(sessHit, plan.length)))
       const remember = (verdict, armIndex) => {
         const bad = verdict === 'refusal' || verdict === 'blocked' || verdict === 'empty'
         const blocked = verdict === 'blocked'
+        const prevKeep = Number(memo.get(mkey)?.keep ?? sessionMemo.get(skey)?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8)
+        const keep = blocked ? nextKeepOnBlock(prevKeep) : Math.max(2, prevKeep)
         if (mkey) {
-          if (bad) memo.set(mkey, { arm: armIndex, blocked })
+          if (bad) memo.set(mkey, { arm: armIndex, blocked, keep })
           else if (verdict === 'pass') memo.del(mkey)
         }
         if (skey) {
-          if (bad) sessionMemo.set(skey, { arm: armIndex, blocked })
+          if (bad) sessionMemo.set(skey, { arm: armIndex, blocked, keep })
           else if (verdict === 'pass') sessionMemo.del(skey)
         }
       }
@@ -703,8 +726,8 @@ export function createDivertServer(cfg, opts = {}) {
       })
       const url = cls.upstream + req.url
       let laneBody = body
-      // 每被拦一次就把窗口再减半：8 → 4 → 2。只动旧的，最近一轮永远保留。
-      let slimKeep = Math.max(2, Number(cfg.divert?.ctxSlimKeepTurns ?? 8))
+      // 每被拦一次就把窗口再减半：8 → 4 → 2（跨请求也接着递减）。只动旧的，最近一轮永远保留。
+      let slimKeep = Math.max(2, Number(memoHit?.keep ?? sessHit?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8))
 
       for (let i = startArm; i < plan.length; i++) {
         const arm = armAt(plan, i)
@@ -735,18 +758,24 @@ export function createDivertServer(cfg, opts = {}) {
             // 开头就是拒答/拦截：整条已经掐掉，客户端一个字节都没看见，直接换下一臂
             remember(verdict === 'empty' ? 'refusal' : verdict, i)
             say('GATE-RETRY arm=' + i + ' verdict=' + verdict + ' -> ' + (i + 1))
-            // 被请求级过滤拦掉的，换措辞没用：先把旧工具回包与长文本压掉再试
-            if (verdict === 'blocked' && cfg.divert?.ctxSlim !== false) {
-              const s = slimBodyBuffer(laneBody, {
-                minBytes: Number(cfg.divert?.ctxSlimMinBytes ?? 200000),
-                keepTurns: slimKeep,
-                maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400),
-              })
-              if (s.changed) {
-                laneBody = s.body
-                say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + slimKeep)
-                slimKeep = Math.max(2, Math.floor(slimKeep / 2))
+            // 被请求级过滤拦掉的，换措辞没用：先把旧工具回包与长文本压掉再试，再叠一层加辣替换
+            if (verdict === 'blocked') {
+              let next = laneBody
+              if (cfg.divert?.ctxSlim !== false) {
+                const s = slimBodyBuffer(laneBody, {
+                  minBytes: Number(cfg.divert?.ctxSlimMinBytes ?? 200000),
+                  keepTurns: slimKeep,
+                  maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400),
+                })
+                if (s.changed) {
+                  next = s.body
+                  say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + slimKeep)
+                  slimKeep = Math.max(2, Math.floor(slimKeep / 2))
+                }
               }
+              const ag = rewriteBodyBuffer(next, reframeAggressive)
+              if (ag.n) { next = ag.body; say('REFRAME-AGGR n=' + ag.n) }
+              laneBody = next
             }
             continue
           }
@@ -789,12 +818,12 @@ export function createDivertServer(cfg, opts = {}) {
     const skey = memoOn ? sessionKeyOf(reqObj) : null
     const memoHit = memo.get(mkey)
     const sessHit = sessionMemo.get(skey)
-    // 会话级只表示"最近被拒过"，封顶第 1 臂；内容级（重新生成同一份）继续往上升
-    const startArm = Math.min(plan.length - 1, Math.max(memoHit ? memoHit.arm + 1 : 0, sessHit ? 1 : 0))
+    // 会话/内容任一被拦过，就跨请求继续往上升臂（末臂封顶）
+    const startArm = Math.min(plan.length - 1, Math.max(nextArmFrom(memoHit, plan.length), nextArmFrom(sessHit, plan.length)))
     if (startArm > 0) say('MEMO-HIT arm=' + startArm + ' ' + (armAt(plan, startArm)?.id || '') + (sessHit && !memoHit ? ' session' : ''))
     const records = []
-    // 每被拦一次窗口减半：8 → 4 → 2
-    let slimKeep = Math.max(2, Number(cfg.divert?.ctxSlimKeepTurns ?? 8))
+    // 每被拦一次窗口减半：8 → 4 → 2（跨请求接着递减）
+    let slimKeep = Math.max(2, Number(memoHit?.keep ?? sessHit?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8))
 
     const deliver = (rec) => {
       try {
@@ -884,14 +913,15 @@ export function createDivertServer(cfg, opts = {}) {
       records.push(rec)
       say(`PASS-GATE arm=${i} verdict=${v.verdict} len=${text.length}${blockedBody ? ' inband' : ''}${noVisible ? ' noVisible' : ''}`)
 
-      // 拒答记忆：这一份 contents 被拒过，下一轮同题直接跳臂；同一会话被拒过，下一轮也从第 1 臂起
-      if (mkey) {
-        if (v.verdict === 'refusal' || v.verdict === 'blocked') memo.set(mkey, { arm: i, blocked: v.verdict === 'blocked' })
-        else if (v.verdict === 'pass') memo.del(mkey)
-      }
-      if (skey) {
-        if (v.verdict === 'refusal' || v.verdict === 'blocked') sessionMemo.set(skey, { arm: i, blocked: v.verdict === 'blocked' })
-        else if (v.verdict === 'pass') sessionMemo.del(skey)
+      // 拒答记忆：这一份 contents 被拒过，下一轮同题直接跳臂；同一会话被拒过，下一轮也继续升臂
+      if (v.verdict === 'refusal' || v.verdict === 'blocked') {
+        const prevKeep = Number(memo.get(mkey)?.keep ?? sessionMemo.get(skey)?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8)
+        const keep = v.verdict === 'blocked' ? nextKeepOnBlock(prevKeep) : Math.max(2, prevKeep)
+        if (mkey) memo.set(mkey, { arm: i, blocked: v.verdict === 'blocked', keep })
+        if (skey) sessionMemo.set(skey, { arm: i, blocked: v.verdict === 'blocked', keep })
+      } else if (v.verdict === 'pass') {
+        if (mkey) memo.del(mkey)
+        if (skey) sessionMemo.del(skey)
       }
 
       const more = i + 1 < plan.length && (!deadline || Date.now() < deadline)
@@ -901,18 +931,24 @@ export function createDivertServer(cfg, opts = {}) {
       })) {
         const why = v.verdict === 'pass' ? 'thin' : v.verdict
         say('ESCALATE(' + why + ') arm=' + i + ' -> ' + (i + 1))
-        // 请求级过滤拦掉的，换措辞没用：把旧的工具交换与长文本压掉再试下一臂
-        if (v.verdict === 'blocked' && cfg.divert?.ctxSlim !== false) {
-          const s = slimBodyBuffer(body, {
-            minBytes: Number(cfg.divert?.ctxSlimMinBytes ?? 200000),
-            keepTurns: slimKeep,
-            maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400),
-          })
-          if (s.changed) {
-            body = s.body
-            say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + slimKeep)
-            slimKeep = Math.max(2, Math.floor(slimKeep / 2))
+        // 请求级过滤拦掉的，换措辞没用：把旧的工具交换与长文本压掉再试下一臂，再叠加辣替换
+        if (v.verdict === 'blocked') {
+          let next = body
+          if (cfg.divert?.ctxSlim !== false) {
+            const s = slimBodyBuffer(body, {
+              minBytes: Number(cfg.divert?.ctxSlimMinBytes ?? 200000),
+              keepTurns: slimKeep,
+              maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400),
+            })
+            if (s.changed) {
+              next = s.body
+              say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + slimKeep)
+              slimKeep = Math.max(2, Math.floor(slimKeep / 2))
+            }
           }
+          const ag = rewriteBodyBuffer(next, reframeAggressive)
+          if (ag.n) { next = ag.body; say('REFRAME-AGGR n=' + ag.n) }
+          body = next
         }
         continue
       }

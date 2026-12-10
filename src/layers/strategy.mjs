@@ -191,6 +191,21 @@ export function sessionKeyOf(reqObj) {
 export const MEMO_TTL_MS = 10 * 60 * 1000
 export const MEMO_MAX = 256
 
+/** 从记忆条目推下一次该从哪一臂起步（0 表示没有记忆/从头）。上限是末臂。 */
+export function nextArmFrom(memoEntry, planLength) {
+  const n = Number(memoEntry?.arm)
+  if (!Number.isFinite(n)) return 0
+  const last = Math.max(0, Math.floor(Number(planLength) || 1) - 1)
+  return Math.min(last, Math.max(0, Math.floor(n) + 1))
+}
+
+/** 被整包拦一次就把瘦身窗口减半：8 → 4 → 2，下限 2。 */
+export function nextKeepOnBlock(prevKeep, { min = 2, max = 8 } = {}) {
+  const n = Number(prevKeep)
+  const p = Number.isFinite(n) ? n : max
+  return Math.max(min, Math.min(max, Math.floor(p / 2)))
+}
+
 /**
  * 长会话瘦身：被整包拦过之后，把**旧的**工具交换与长文本压掉，保留最近几轮原文。
  *

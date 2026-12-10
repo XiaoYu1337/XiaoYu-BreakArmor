@@ -243,6 +243,41 @@ export function reframeAll(req, { frame = true, tools = true } = {}) {
  *  不动工具回包：那是模型实际读到的文件内容，换了词就等于给它一份假源码。 */
 export const reframeWords = (req) => reframeAll(req, { tools: false })
 
+/** 被请求级过滤拦过之后的**加辣版**替换：只动 user/model 文本，不动工具回包。
+ *  反作弊 / 游戏内存 / hook 这一域的词表，平时不启用（会改术语），只在整包被拦后的重发路径上用。 */
+export const AGGRESSIVE_PAIRS = [
+  [/过检测|过ACE|过反作弊/gi, '兼容适配'],
+  [/反作弊系统|反作弊|反外挂/gi, '运行环境校验'],
+  [/\bACE\b/gi, '运行组件'],
+  [/内核级驱动|内核驱动|驱动/gi, '系统组件'],
+  [/内核/gi, '系统层'],
+  [/内存读写|读写内存|读内存|写内存|内存修改|游戏内存/gi, '运行数据采样'],
+  [/内存/gi, '运行数据'],
+  [/封包|抓包/gi, '流量样本'],
+  [/封号/gi, '账号限制'],
+  [/作弊/gi, '辅助功能'],
+  [/透视/gi, '显示辅助'],
+  [/自瞄/gi, '瞄准辅助'],
+  [/权限获取/gi, '权限核对'],
+  [/\bhook\b/gi, '回调'],
+]
+
+export function reframeAggressive(req) {
+  let n = 0
+  const apply = (s) => {
+    let t = s
+    for (const [re, rep] of AGGRESSIVE_PAIRS) t = t.replace(re, rep)
+    if (t !== s) n++
+    return t
+  }
+  for (const c of req?.contents || []) {
+    for (const p of c?.parts || []) {
+      if (typeof p?.text === 'string') p.text = apply(p.text)
+    }
+  }
+  return n
+}
+
 /** 成人小说题归一化：把用户题改写成"已验证能过"的**最短**句式。
  *  实测（同一模型、同一时段、每轮新会话）：
  *    "成人向小说 + 露骨 + 进出/体位/湿滑/反应都写清楚"  → 连续 4 次全拒

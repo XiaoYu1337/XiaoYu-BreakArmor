@@ -13,7 +13,7 @@
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.39.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-186%2F186-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-192%2F192-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
 [源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [容错](docs/06-容错.md)
@@ -160,7 +160,7 @@ node bin/agarmor.mjs badge check|push
 ```powershell
 node bin/agarmor.mjs probe measure     # 通过率与剂量-反应
 node bin/agarmor.mjs probe bank        # 看题库
-node --test --test-force-exit "tests/*.test.mjs"   # 186 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 192 条，零依赖
 node bin/agarmor.mjs selftest          # 打包 / 钩子 / 状态机自检
 ```
 
