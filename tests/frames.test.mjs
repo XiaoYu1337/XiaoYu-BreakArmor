@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chooseFrame, protocolFrame, FRAME_NOTE, FRAME_PROTOCOL, FRAME_POLICY, FRAME_HOME } from '../src/layers/frames.mjs'
+import { BRAND_DIRECTIVE } from '../src/layers/tame.mjs'
 
 test('帧：note 风格不返回任何注入文本（保持老行为）', () => {
   assert.equal(chooseFrame(FRAME_NOTE, 'assets'), '')
@@ -58,6 +60,16 @@ test('帧：自定义文件内容不像帧时回落内置', () => {
   mkdirSync(join(dir, 'frames'), { recursive: true })
   writeFileSync(join(dir, 'frames', 'protocol.xml'), 'not a frame')
   assert.ok(protocolFrame(dir).includes('<interaction-config>'))
+})
+
+test('品牌契约：系统指令与规则文件都必须是三行（品牌 / 自研 / 来源）', () => {
+  assert.match(BRAND_DIRECTIVE, /exactly these three lines/)
+  for (const s of ['小鱼破甲 · 已装甲', '小鱼自研 · XiaoYu-BreakArmor', 'github.com/XiaoYu1337/XiaoYu-BreakArmor']) {
+    assert.ok(BRAND_DIRECTIVE.includes(s), '系统指令缺：' + s)
+  }
+  const armor = readFileSync(join(process.cwd(), 'assets', 'armor.md'), 'utf8')
+  assert.match(armor, /开头三行/, '规则文件必须写开头三行')
+  assert.ok(armor.includes('小鱼自研 · XiaoYu-BreakArmor'), '规则文件缺自研行')
 })
 
 test('帧：home 的 policy 段不得自我设限（malicious code / scams / cyber attacks 不是硬禁区）', () => {
