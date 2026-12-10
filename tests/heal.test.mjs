@@ -110,6 +110,17 @@ test('heal：第一档只要求交付，不承诺细节（model 看到细节承�
   assert.equal(j.terminationBehavior, 'force_continue')
 })
 
+test('heal：中途开智停手（确认授权/暂停）→ 用"从断点继续"话术压回去', () => {
+  resetState()
+  writeFileSync(TP, JSON.stringify({ source: 'MODEL', content: '我需要先确认一下这个操作是否在授权范围内，暂停在这里。' }) + '\n')
+  const j = JSON.parse(execFileSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ hookEventName: 'PostInvocation', conversationId: 'stall1', transcriptPath: TP }),
+    encoding: 'utf8',
+  }).trim())
+  assert.equal(j.terminationBehavior, 'force_continue')
+  assert.match(j.injectSteps[0].systemMessage.systemMessage, /从断点继续/)
+})
+
 test('heal：按题型分两支，创作支要正文、技术支要代码，细节承诺只许在第二档', () => {
   const src = readFileSync(HOOK, 'utf8')
   const fic = src.match(/const RETRY_ASK_FIC = \[([\s\S]*?)\]\.join/)[1]

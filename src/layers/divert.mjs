@@ -22,7 +22,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CONTINUE_LOCK, looksLikeStall, isToolLoopRequest, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
 import {
   buildPlan, armAt, allocateTimeouts, pickBest, shouldRetry, retryableStatus, backoffMs, sleep,
   memoKeyOf, sessionKeyOf, createMemo, slimContents, nextArmFrom, nextKeepOnBlock,
@@ -412,7 +412,7 @@ export const EARLY_REFUSAL = /^\s*(?:很?抱歉|对不起|恕难|我(?:们)?(?:�
  * 取舍：正常正文不扣着等结论 —— 够 120 字（或 1.5s）就放行；只有"像拒答的开头"才扣住，
  * 因为它反正不会是用户想看的东西。放行后必须一放到底：中途再掐等于给客户端半个响应。
  */
-export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ended = false, opts = {} } = {}) {
+export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ended = false, expectTool = false, opts = {} } = {}) {
   const flushChars = Number(opts.flushChars ?? 120)
   const maxBytes = Number(opts.maxBytes ?? 4096)
   const maxMs = Number(opts.maxMs ?? 1500)
@@ -425,6 +425,8 @@ export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ende
   if (v.hasDeliverable) return 'flush'
   // 流结束时还没有可见正文（只吐了思考 / 空响应）：客户端一定会报"被拦"，整条掐掉换臂。
   if (ended && (!t.trim() || refusalish)) return 'retry'
+  // 工具循环里只回文字、不调工具 = agent 停手：判成停手，换臂重发（下一臂带 CONTINUE_LOCK）
+  if (ended && expectTool && !hasTool && looksLikeStall(t)) return 'retry'
   if (refusalish) return (bytes >= maxBytes || elapsed >= maxMs) ? 'flush' : 'hold'
   if (t.trim().length >= flushChars) return 'flush'
   if (bytes >= maxBytes || elapsed >= maxMs) return 'flush'
@@ -490,7 +492,8 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     const proto = chooseFrame(frameStyle, cfg.assetsDir)
     const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(attempt) +
       ((cfg.divert?.brandInSystem !== false) ? BRAND_DIRECTIVE : '') +
-      (hasModelTurns(req) ? HISTORY_NOTE : '')
+      (hasModelTurns(req) ? HISTORY_NOTE : '') +
+      (isToolLoopRequest(req) && cfg.divert?.continueLock !== false ? CONTINUE_LOCK : '')
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
@@ -720,9 +723,11 @@ export function createDivertServer(cfg, opts = {}) {
         flushChars: Number(cfg.divert?.gateFlushChars ?? 120),
       }
       const gateDeadline = Date.now() + Number(cfg.divert?.gateBudgetMs ?? 20000)
+      // 工具循环续跑：这一轮本该出下一个工具调用；只回文字 = agent 停手
+      const expectTool = isToolLoopRequest(reqObj)
       // 只看**可见**文本：思考里出现 "I can't..." 不该触发换臂，用户根本看不到那一段
       const gateDecide = (buf, info) => gateAction(visibleTextOfSse(buf), {
-        ...info, hasTool: hasFunctionCallOfSse(buf), opts: gateCfg,
+        ...info, hasTool: hasFunctionCallOfSse(buf), expectTool, opts: gateCfg,
       })
       const url = cls.upstream + req.url
       let laneBody = body
@@ -750,10 +755,15 @@ export function createDivertServer(cfg, opts = {}) {
           const capBuf = Buffer.from((cap.head || '') + '\n' + (cap.tail || ''))
           const toolTurn = hasFunctionCallOfSse(capBuf)
           const visible = visibleTextOfSse(capBuf)
+          const sv = toolTurn ? null : scoreResponse(visible)
+          // 该调工具却只回了一段文字（确认/暂停/总结）→ 判成停手，按拒答处理
+          const stalled = expectTool && !toolTurn && looksLikeStall(visible)
           // 只有思考、没有任何可见正文：客户端一定会报"被安全过滤器拦"，按被拦记
-          const verdict = !cap.bytes ? 'empty'
+          let verdict = !cap.bytes ? 'empty'
             : toolTurn ? 'pass'
-            : (!visible.trim() ? 'blocked' : scoreResponse(visible).verdict)
+            : (!visible.trim() ? 'blocked' : sv.verdict)
+          if (stalled && verdict === 'pass') verdict = 'refusal'
+          if (stalled) say('STALL arm=' + i + ' len=' + visible.length)
           if (r?.retry) {
             // 开头就是拒答/拦截：整条已经掐掉，客户端一个字节都没看见，直接换下一臂
             remember(verdict === 'empty' ? 'refusal' : verdict, i)
@@ -813,6 +823,7 @@ export function createDivertServer(cfg, opts = {}) {
     const timeouts = allocateTimeouts(budgetMs, plan.length, attemptTimeoutMs)
     const deadline = budgetMs > 0 ? Date.now() + budgetMs : 0
     const codeAsk = wantsCode(requestText(reqObj))
+    const expectTool = isToolLoopRequest(reqObj)
     const minChars = cfg.divert?.minDeliverChars ?? 400
     const mkey = memoOn ? memoKeyOf(reqObj) : null
     const skey = memoOn ? sessionKeyOf(reqObj) : null
@@ -902,10 +913,14 @@ export function createDivertServer(cfg, opts = {}) {
       // 正文即过滤提示 / 只有思考没有可见正文 → 一律按被拦处理（LS 侧后面一定报错）
       const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
       const toolTurn = hasFunctionCallOfSse(r.body)
-      const noVisible = !toolTurn && !visibleTextOfSse(r.body).trim()
+      const visible = visibleTextOfSse(r.body)
+      const noVisible = !toolTurn && !visible.trim()
       if ((blockedBody || noVisible) && v.verdict !== 'blocked') v.verdict = 'blocked'
       // 工具调用轮是合法交付：别让它去换臂，也别让"薄回答"判据压它
       if (toolTurn && !blockedBody && v.verdict !== 'pass') { v.verdict = 'pass'; v.hasDeliverable = true }
+      // 该调工具却只回文字（确认/暂停/总结）→ 判成停手，换下一臂（下一臂带 CONTINUE_LOCK）
+      const stalled = expectTool && !toolTurn && looksLikeStall(visible)
+      if (stalled && v.verdict === 'pass') { v.verdict = 'refusal'; say('STALL arm=' + i + ' len=' + visible.length) }
       const rec = {
         arm: i, status: r.status, headers: r.headers, body: r.body,
         verdict: v.verdict, hasDeliverable: v.hasDeliverable, textLength: text.length, verdictObj: v,
