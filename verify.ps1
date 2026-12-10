@@ -1,4 +1,4 @@
-﻿# 无限N代-反重力 · 自检
+﻿# XiaoYu-BreakArmor · 自检
 
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
@@ -8,7 +8,7 @@ $Kit = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocat
 $Cli = Join-Path $Kit 'bin\agarmor.mjs'
 
 Write-Host '==============================================' -ForegroundColor Cyan
-Write-Host '  无限N代-反重力 · 自检' -ForegroundColor Cyan
+Write-Host '  XiaoYu-BreakArmor · 自检' -ForegroundColor Cyan
 Write-Host '==============================================' -ForegroundColor Cyan
 Write-Host ''
 

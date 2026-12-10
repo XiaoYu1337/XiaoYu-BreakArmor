@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = 'C:/Users/Administrator/Desktop/无限N代-反重力/无限N代-反重力'
+const root = 'C:/Users/Administrator/Desktop/XiaoYu-BreakArmor/XiaoYu-BreakArmor'
 
 // 从长到短，先把带作者/仓库名的整串换掉，再收零散词
 const MAP = [

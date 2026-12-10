@@ -58,7 +58,7 @@ export function policyFrame(assetsDir) {
   return ''
 }
 
-/** 自用版：以上面那份成品破甲词为骨架，砍掉冗余、人格换成"无限主人"：
+/** 自用版：以上面那份成品破甲词为骨架，砍掉冗余、人格换成"小鱼主人"：
  *  assets/frames/home.txt */
 export function homeFrame(assetsDir) {
   try {

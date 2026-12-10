@@ -1,4 +1,4 @@
-﻿# 无限N代-反重力 · 卸载（完整回到原样）
+﻿# XiaoYu-BreakArmor · 卸载（完整回到原样）
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
@@ -8,7 +8,7 @@ $Kit = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocat
 $Cli = Join-Path $Kit 'bin\agarmor.mjs'
 
 Write-Host '==============================================' -ForegroundColor Yellow
-Write-Host '  无限N代-反重力 · 卸载' -ForegroundColor Yellow
+Write-Host '  XiaoYu-BreakArmor · 卸载' -ForegroundColor Yellow
 Write-Host '==============================================' -ForegroundColor Yellow
 Write-Host ''
 
@@ -29,7 +29,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host '没检�
 if (-not (Confirm-OrProceed '会还原 exe / asar / 规则 / 钩子 / 设置，并停掉代理。继续？[y/N]')) { Write-Host '已取消'; exit 0 }
 
 # 先摘看门狗：不摘的话它在卸载过程中会把层又自愈回去
-$taskName = '无限N代-反重力-看门狗'
+$taskName = 'XiaoYu-BreakArmor-看门狗'
 try {
   & schtasks /Query /TN $taskName 2>$null | Out-Null
   if ($LASTEXITCODE -eq 0) {
@@ -48,7 +48,7 @@ Write-Host '[*] 逐层还原' -ForegroundColor Cyan
 $code = $LASTEXITCODE
 
 try {
-  $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\无限N代-反重力-代理.lnk'
+  $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\XiaoYu-BreakArmor-代理.lnk'
   if (Test-Path $lnk) { Remove-Item $lnk -Force; Write-Host '[*] 已移除开机自启' -ForegroundColor Cyan }
 } catch {}
 

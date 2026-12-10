@@ -39,9 +39,9 @@ test('角标样式：白底 + 绿字，单一色调，不用荧光', () => {
   assert.doesNotMatch(js, /#39FF14/)
 })
 
-test('角标点击：跳 O站 论坛', () => {
+test('角标点击：跳 XiaoYu-BreakArmor 仓库', () => {
   const js = badgeJs('')
-  assert.match(js, /window\.open\("https:\/\/openorigin\.link\/"/)
+  assert.match(js, /window\.open\("https:\/\/github\.com\/XiaoYu1337\/XiaoYu-BreakArmor"/)
 })
 
 test('背景图：整窗铺满（cover）、压暗保可读、不吃点击', () => {

@@ -1,4 +1,4 @@
-﻿# 无限N代-反重力 · 看门狗（计划任务每 3 分钟跑一次，无窗口）
+﻿# XiaoYu-BreakArmor · 看门狗（计划任务每 3 分钟跑一次，无窗口）
 # 只做两件事：代理掉线就拉起；宿主文件被换过就交给 ensure 自愈。
 # 有输出才写日志（正常一轮什么都不打印），日志超过 1MB 轮转。
 $ErrorActionPreference = 'SilentlyContinue'

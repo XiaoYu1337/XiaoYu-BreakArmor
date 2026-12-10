@@ -1,9 +1,9 @@
 {
-    "name":  "agarmor",
+    "name":  "xiaoyu-breakarmor",
     "version":  "3.0.0",
     "private":  true,
     "type":  "module",
-    "description":  "Antigravity armor engine v3 · 2.39.0 judgement-reframe + offline-lab policy frame + malicious-code macro lexicon",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v3 for 2.39.0: policy frame, arm matrix, early gate, long-context slimming, watchdog",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

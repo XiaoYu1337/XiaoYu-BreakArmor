@@ -3,7 +3,7 @@
 import os
 from PIL import Image
 
-BASE = r"C:\Users\Administrator\Desktop\无限N代-反重力\无限N代-反重力\assets"
+BASE = r"C:\Users\Administrator\Desktop\XiaoYu-BreakArmor\XiaoYu-BreakArmor\assets"
 src = os.path.join(BASE, "logo-neon.png")
 out = os.path.join(BASE, "logo-neon-wm.webp")
 

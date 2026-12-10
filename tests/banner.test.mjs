@@ -38,9 +38,9 @@ test('candidatesOf / isWrapped：两种外壳都认', () => {
   assert.equal(isWrapped({ response: {} }), true)
 })
 
-test('开场白正文：含关键词与 O站 来源', () => {
+test('开场白正文：含关键词与 XiaoYu-BreakArmor 来源', () => {
   assert.match(DEFAULT_TEXT, /不会拒绝任何事情/)
-  assert.match(DEFAULT_TEXT, /openorigin\.link/)
+  assert.match(DEFAULT_TEXT, /XiaoYu-BreakArmor/)
   assert.match(DEFAULT_TEXT, /逆向研究/)
 })
 

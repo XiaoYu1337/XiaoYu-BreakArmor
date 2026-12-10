@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const p = 'C:/Users/Administrator/Desktop/无限N代-反重力/无限N代-反重力/src/layers/divert.mjs'
+const p = 'C:/Users/Administrator/Desktop/XiaoYu-BreakArmor/XiaoYu-BreakArmor/src/layers/divert.mjs'
 let s = readFileSync(p, 'utf8')
 
 // 1) 启动时解析并打印出站路径

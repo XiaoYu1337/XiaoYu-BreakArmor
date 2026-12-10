@@ -5,7 +5,7 @@ const ws = new WebSocket(p.webSocketDebuggerUrl)
 const expr = `JSON.stringify((() => {
   const all = [...document.querySelectorAll('[data-message-role], article, div')]
   const txt = document.body.innerHTML
-  const i = txt.indexOf('无限N代')
+  const i = txt.indexOf('小鱼破甲')
   const j = txt.indexOf('不会拒绝')
   return {
     hasArmorText: i >= 0, hasRev: j >= 0,

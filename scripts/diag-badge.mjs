@@ -9,7 +9,7 @@ for (const t of list.filter((x) => x.type === 'page')) {
       id: 1, method: 'Runtime.evaluate', params: {
         returnByValue: true,
         expression: `(() => {
-          const d = [...document.querySelectorAll('div')].find(x => x.textContent === '无限N代')
+          const d = [...document.querySelectorAll('div')].find(x => x.textContent === '小鱼破甲')
           if (!d) return JSON.stringify({ found: false, ready: document.readyState, url: location.href })
           const r = d.getBoundingClientRect()
           const cs = getComputedStyle(d)

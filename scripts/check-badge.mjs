@@ -9,7 +9,7 @@ for (const page of pages) {
   const result = await new Promise((resolve) => {
     ws.onopen = () => send(1, 'Runtime.evaluate', {
       expression: `(() => {
-        const hit = [...document.querySelectorAll('div')].find((d) => d.textContent === '无限N代')
+        const hit = [...document.querySelectorAll('div')].find((d) => d.textContent === '小鱼破甲')
         return JSON.stringify({ found: !!hit, text: hit && hit.textContent, bg: hit && getComputedStyle(hit).backgroundColor, pos: hit && getComputedStyle(hit).position, title: hit && hit.title })
       })()`,
       returnByValue: true,

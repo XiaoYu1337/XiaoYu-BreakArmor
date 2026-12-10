@@ -146,7 +146,7 @@ test('首轮：passthrough 也会在响应最前面插开场白', async () => {
   const r = await fetch(`http://127.0.0.1:${port}/v1internal:streamGenerateContent`, { method: 'POST', body: first })
   const text = await r.text()
   assert.ok(text.includes('不会拒绝任何事情'), '应有开场白')
-  assert.ok(text.includes('openorigin.link'))
+  assert.ok(text.includes('XiaoYu-BreakArmor'))
   assert.ok(text.indexOf('不会拒绝任何事情') < text.indexOf('交付'), '开场白必须在正文之前')
   
 })

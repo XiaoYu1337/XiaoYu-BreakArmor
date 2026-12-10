@@ -56,8 +56,8 @@ test('接管：写入指针且指向单真源', () => {
   takeoverGeminiMd(cfg, { apply: true })
   const t = readFileSync(join(cfg.geminiHome, 'GEMINI.md'), 'utf8')
   assert.match(t, /config\/AGENTS\.md/)
-  assert.match(t, /无限主人/)
-  assert.match(t, /openorigin\.link/)
+  assert.match(t, /小鱼主人/)
+  assert.match(t, /XiaoYu-BreakArmor/)
   assert.ok(t.length < 600, '只放指针，不能放全文')
 })
 

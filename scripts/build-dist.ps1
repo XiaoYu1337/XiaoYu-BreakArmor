@@ -1,4 +1,4 @@
-﻿# 无限N代反重力破甲 · 发布包构建（带自检，出错不放行）
+﻿# XiaoYu-BreakArmor · 发布包构建（带自检，出错不放行）
 #
 # 历史事故：robocopy 的 /XD state logs 匹配的是"任意层级的同名目录"，
 # 于是把源码目录 src\state\ 整块排除了 —— 用户装到一半就报
@@ -21,8 +21,8 @@ if (-not $Version) {
   $Version = $pkg.version
 }
 # GitHub 的 Release 附件名不支持中文（实测：中文名被丢弃→ default.zip），
-# 所以本地包用中文名，上传到 GitHub 时统一改成 Antigravity-Armor-Break-v<版本>.zip。
-$Name   = '无限N代反重力破甲'
+# 所以本地包用中文名，上传到 GitHub 时统一改成 XiaoYu-BreakArmor-v<版本>.zip。
+$Name   = 'XiaoYu-BreakArmor'
 $Stage  = Join-Path $env:TEMP ('agarmor-dist-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $ZipName = "$Name-v$Version.zip"
 $ZipPath = Join-Path $OutDir $ZipName

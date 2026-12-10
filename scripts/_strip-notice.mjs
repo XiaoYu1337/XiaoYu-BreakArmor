@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = 'C:/Users/Administrator/Desktop/无限N代-反重力/无限N代-反重力'
+const root = 'C:/Users/Administrator/Desktop/XiaoYu-BreakArmor/XiaoYu-BreakArmor'
 const edits = [
   ['docs/01-架构-v0.2.md', '参考三仓均为 MIT，抄代码要带 NOTICE。', '参考三仓均为 MIT；本仓不再单列归属文件。'],
   ['docs/01-架构-v0.2.md', '`.gitignore`（state/）、`NOTICE`（三仓 MIT 归属）', '`.gitignore`（state/）'],
