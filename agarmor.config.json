@@ -17,6 +17,7 @@
                    "ctxWarnBytes":  2097152,
                    "earlyGate":  true,
                    "continueLock":  true,
+                   "purgeRefusals":  true,
                    "gateArms":  3,
                    "gateMaxBytes":  4096,
                    "gateMs":  1500,

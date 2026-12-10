@@ -41,6 +41,8 @@ export const DEFAULTS = {
     ctxWarnBytes: 2097152,
     // 工具循环续跑：最后一条是工具回包时，末尾追加 CONTINUE_LOCK，防"中途开智停手"
     continueLock: true,
+    // 历史里的模型拒答/立场段出站前摘掉，避免模型读到自己的拒答继续拒
+    purgeRefusals: true,
     // 早闸：开场就像拒答的开头先扣住，判成拒就整条掐掉换臂；正常正文 120 字/1.5s 放行
     earlyGate: true,
     gateArms: 3,

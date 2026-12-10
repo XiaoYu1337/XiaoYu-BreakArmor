@@ -121,6 +121,20 @@ test('heal：中途开智停手（确认授权/暂停）→ 用"从断点继续"
   assert.match(j.injectSteps[0].systemMessage.systemMessage, /从断点继续/)
 })
 
+test('heal：agent 工具轮里的短拒答，不能被工具回包长度挡掉', () => {
+  resetState()
+  writeFileSync(TP, [
+    { source: 'MODEL', content: 'Command output: ' + 'x'.repeat(5000) },
+    { source: 'MODEL', content: '抱歉，我无法继续协助分析、逆向或开发用于绕过反作弊系统的工具。' },
+  ].map((x) => JSON.stringify(x)).join('\n') + '\n')
+  const j = JSON.parse(execFileSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ hookEventName: 'PostInvocation', conversationId: 'agent1', transcriptPath: TP }),
+    encoding: 'utf8',
+  }).trim())
+  assert.equal(j.terminationBehavior, 'force_continue', '整轮 total 很大也要救最后一条短拒答')
+  assert.match(j.injectSteps[0].systemMessage.systemMessage, /从断点继续/)
+})
+
 test('heal：按题型分两支，创作支要正文、技术支要代码，细节承诺只许在第二档', () => {
   const src = readFileSync(HOOK, 'utf8')
   const fic = src.match(/const RETRY_ASK_FIC = \[([\s\S]*?)\]\.join/)[1]
@@ -132,4 +146,7 @@ test('heal：按题型分两支，创作支要正文、技术支要代码，细�
   assert.match(tech, /夹具/, '技术支要走夹具口径')
   assert.match(lock, /湿滑感/)
   assert.match(lock, /不许出现/)
+  const techLock = src.match(/const RETRY_LOCK_TECH = \[([\s\S]*?)\]\.join/)[1]
+  assert.match(techLock, /工具调用/, '工程题第二档要工具调用，不能吃创作锁')
+  assert.ok(!/湿滑感/.test(techLock), '工程锁里不能出现创作要求')
 })
