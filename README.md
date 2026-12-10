@@ -16,7 +16,7 @@
 <img src="https://img.shields.io/badge/tests-199%2F199-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
-[源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md)
+[源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md) · [思考锚 A/B](docs/08-思考锚A-B.md)
 
 </div>
 
