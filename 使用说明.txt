@@ -46,7 +46,7 @@
 · %USERPROFILE%\.gemini\config\hooks.json —— 五条生命周期钩子（只加自己的键，不动你的）
 · %USERPROFILE%\.gemini\config\config.json —— 放行档位
 · resources\app-update.yml —— 冻结自动更新（否则升级会把装甲冲掉）
-· 计划任务「XiaoYu-BreakArmor-看门狗」—— 每 3 分钟探一次代理、对一次宿主签名（卸载即删）
+· 计划任务「XiaoYu-BreakArmor-看门狗」—— 每 3 分钟探一次代理、对一次宿主签名（无窗口，卸载即删）
 · 本机 127.0.0.1:50100 —— 本地代理进程（只监听回环）
 
 所有备份都在本目录的 state\ 下，卸载即还原。

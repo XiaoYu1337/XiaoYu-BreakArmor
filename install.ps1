@@ -101,7 +101,14 @@ try {
 # 5.6) 看门狗：每 3 分钟探一次代理、对一次宿主签名（防"中途掉装甲"）
 try {
   $taskName = 'XiaoYu-BreakArmor-看门狗'
-  $taskRun = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + (Join-Path $Kit 'watchdog.ps1') + '\"'
+  $vbs = Join-Path $Kit 'watchdog.vbs'
+  if (Get-Command wscript.exe -ErrorAction SilentlyContinue) {
+    # wscript 是 GUI 子系统，任务计划不会闪控制台；PowerShell 由它以隐藏窗口拉起
+    $taskRun = 'wscript.exe //B //Nologo \"' + $vbs + '\"'
+  } else {
+    # 极端情况（WSH 被策略禁用）：退回隐藏窗口的 PowerShell，功能一样，可能闪一下
+    $taskRun = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + (Join-Path $Kit 'watchdog.ps1') + '\"'
+  }
   & schtasks /Create /TN $taskName /SC MINUTE /MO 3 /TR $taskRun /F 2>$null | Out-Null
   if ($LASTEXITCODE -eq 0) {
     Write-Host '[*] 已注册看门狗（每 3 分钟：代理掉线就拉起，宿主被换过就自愈）' -ForegroundColor Cyan
