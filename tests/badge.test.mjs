@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openAsar } from '../src/host/asar/read.mjs'
-import { injectBadge, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY } from '../src/layers/badge.mjs'
+import { injectBadge, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY, HUB_RE } from '../src/layers/badge.mjs'
 import { buildAsar } from './_helpers.mjs'
 
 const asarWith = (main) => {
@@ -63,4 +63,20 @@ test('水印图：base64 资源存在且可读', () => {
 test('兼容导出：BADGE_JS 仍是字符串', () => {
   assert.equal(typeof BADGE_JS, 'string')
   assert.ok(BADGE_JS.includes('agarmor-badge'))
+})
+
+test('角标：2.41.1 的本地 Hub 走 http，也能命中注入 URL 规则', () => {
+  const re = new RegExp(HUB_RE)
+  assert.ok(re.test('http://127.0.0.1:22028/'))
+  assert.ok(re.test('https://127.0.0.1:22028/#t=abc'))
+  assert.ok(re.test('http://[::1]:22028/'))
+  assert.ok(!re.test('http://127.0.0.1.evil.example/'))
+})
+
+test('角标：旧 v18 注入块会被 v19 替换，不叠加两份', () => {
+  const r = injectBadge(asarWith('console.log("main")\n/* agarmor-badge v18 */\nOLD_INJECTION\n'))
+  assert.equal(r.changed, true)
+  const text = r.override.toString('utf8')
+  assert.ok(text.includes(MARK))
+  assert.ok(!text.includes('agarmor-badge v18'))
 })

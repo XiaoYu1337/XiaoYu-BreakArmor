@@ -1,16 +1,17 @@
 // badge：查/当场推角标。push 走 CDP，只用于"现在就想看到"，正本仍在 asar 里
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
-import { BADGE_JS, badgeJsFor, MARK, TEXT as BADGE_TEXT } from '../layers/badge.mjs'
+import { BADGE_JS, badgeJsFor, MARK, TEXT as BADGE_TEXT, HUB_RE } from '../layers/badge.mjs'
 import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { existsSync } from 'node:fs'
 
 const CDP = (cfg) => cfg.badge?.cdp || 9222
+const HUB = new RegExp(HUB_RE)
 
 async function pages() {
   try {
     const list = await (await fetch(`http://127.0.0.1:${CDP({})}/json`)).json()
-    return list.filter((t) => t.type === 'page' && String(t.url).startsWith('https://127.0.0.1'))
+    return list.filter((t) => t.type === 'page' && HUB.test(String(t.url)))
   } catch { return null }
 }
 

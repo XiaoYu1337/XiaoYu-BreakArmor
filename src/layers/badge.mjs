@@ -10,18 +10,19 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const MARK = '/* agarmor-badge v18 */'
+export const MARK = '/* agarmor-badge v19 */'
 export const OLD_MARKS = [
   '/* agarmor-badge v1 */', '/* agarmor-badge v2 */', '/* agarmor-badge v3 */', '/* agarmor-badge v4 */',
   '/* agarmor-badge v5 */', '/* agarmor-badge v6 */', '/* agarmor-badge v7 */', '/* agarmor-badge v8 */',
   '/* agarmor-badge v9 */', '/* agarmor-badge v10 */', '/* agarmor-badge v11 */', '/* agarmor-badge v12 */',
   '/* agarmor-badge v13 */', '/* agarmor-badge v14 */', '/* agarmor-badge v15 */', '/* agarmor-badge v16 */',
-  '/* agarmor-badge v17 */', MARK,
+  '/* agarmor-badge v17 */', '/* agarmor-badge v18 */', MARK,
 ]
 export const TEXT = '小鱼破甲'
 export const SOURCE = 'https://github.com/XiaoYu1337/XiaoYu-BreakArmor'
 export const TARGET_ENTRY = '/dist/main.js'
-export const HUB_RE = '^https:\\\\/\\\\/127\\\\.0\\\\.0\\\\.1'
+// 2.41 起 Hub 页面走 http://127.0.0.1:<port>/；旧版是 https，两个都认。
+export const HUB_RE = '^https?://(?:127\\.0\\.0\\.1|\\[::1\\])(?::\\d+)?(?:[/?#]|$)'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const B64_PATH = join(HERE, '..', '..', 'assets', 'logo-neon-wm.b64')
@@ -60,7 +61,7 @@ export const badgeJs = (logoSrcUrl = '', { watermark = true } = {}) => {
     : ''
 
   return `(() => {
-  const V = 25
+  const V = 26
   const WM = ${watermark ? 'true' : 'false'}
   const LOGO = ${JSON.stringify(logoSrcUrl)}
 
@@ -242,7 +243,6 @@ export const badgeJsFor = (cfg) => badgeJs(logoSrc(), { watermark: cfg?.watermar
 /** 主进程侧：四重时机 + 轮询补插 + 处理已存在的窗口 */
 export function badgeBlock(opts = {}) {
   const js = JSON.stringify(badgeJs(logoSrc(), opts))
-  const re = "/^https:\\/\\/127\\.0\\.0\\.1/"
   return [
     MARK,
     'try {',
@@ -253,7 +253,8 @@ export function badgeBlock(opts = {}) {
     '    if (!_wc || (_wc.isDestroyed && _wc.isDestroyed())) { _agDbg("skip destroyed"); return }',
     '    const u = (_wc.getURL && _wc.getURL()) || ""',
     '    _agDbg("url=" + u.slice(0, 60))',
-    '    if (!' + re + '.test(u)) { _agDbg("skip url"); return }',
+    '    const re = new RegExp(' + JSON.stringify(HUB_RE) + ')',
+    '    if (!re.test(u)) { _agDbg("skip url"); return }',
     '    _agDbg("injecting")',
     '    const run = () => { try { _wc.executeJavaScript(' + js + ').then(() => _agDbg("resolved")).catch((e) => _agDbg("rejected " + (e && e.message))) } catch (e) { _agDbg("throw " + e.message) } }',
     '    run()',
