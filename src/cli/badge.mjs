@@ -1,7 +1,8 @@
 // badge：查/当场推角标。push 走 CDP，只用于"现在就想看到"，正本仍在 asar 里
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
-import { BADGE_JS, badgeJsFor, MARK, TEXT as BADGE_TEXT, HUB_RE } from '../layers/badge.mjs'
+import { BADGE_JS, badgeJsFor, MARK, TEXT as BADGE_TEXT } from '../layers/badge.mjs'
+import { HUB_RE } from '../util/hub.mjs'
 import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { existsSync } from 'node:fs'
 

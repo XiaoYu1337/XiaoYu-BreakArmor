@@ -63,7 +63,10 @@ export function install(cfg, { apply = false, profile = null } = {}) {
   const overrides = new Map([[loc.path, rw.override]])
 
   if (cfg.badge?.enabled) {
-    const bd = injectBadge(asar, undefined, { watermark: cfg.watermark?.enabled !== false })
+    const bd = injectBadge(asar, undefined, {
+      watermark: cfg.watermark?.enabled !== false,
+      proxyBase: localBase(cfg),
+    })
     if (!bd.ok) log.warn('ide: 角标注入失败 ' + bd.why)
     else if (bd.changed) { overrides.set(bd.path, bd.override); log.info('ide: 角标已准备（' + bd.path + '）') }
     else log.info('ide: 角标已存在')

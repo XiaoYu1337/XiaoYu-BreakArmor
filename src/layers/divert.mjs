@@ -23,6 +23,8 @@ import {
 import { chooseFrame } from './frames.mjs'
 import { activeTemplate, templateOverlay } from './prompt-templates.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
+import { isHubUrl } from '../util/hub.mjs'
+import { activeTemplateId, listTemplates, setActiveTemplate } from './prompt-templates.mjs'
 import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CONTINUE_LOCK, THINK_CONTRACT, TAIL_ANCHOR, looksLikeStall, isToolLoopRequest, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
 import {
   buildPlan, armAt, allocateTimeouts, pickBest, shouldRetry, retryableStatus, backoffMs, sleep,
@@ -50,6 +52,7 @@ function writeFrames(res, body) {
 
 export function classify(path, cfg) {
   if (path === '/__agarmor_alive') return { kind: 'alive' }
+  if (path.startsWith('/__agarmor_template')) return { kind: 'template' }
   if (path.startsWith('/v1internal')) return { kind: 'model', upstream: cfg.divert.upstream }
   return { kind: 'other', upstream: cfg.divert.apiUpstream }
 }
@@ -61,6 +64,64 @@ function readBody(req) {
     req.on('end', () => resolve(Buffer.concat(chunks)))
     req.on('error', reject)
   })
+}
+
+/**
+ * 模板切换控制口（只给本地 Hub 页面用）：
+ *  - GET /__agarmor_template                  → 当前模板 + 列表
+ *  - GET /__agarmor_template?use=1|2|默认 id  → 切换并返回同一份 JSON
+ * 浏览器跨源请求必须带本地 Hub 的 Origin；其它网页不能借此接口改模板。
+ */
+function templateControl(req, res, cfg, say) {
+  const origin = req.headers.origin ? String(req.headers.origin) : ''
+  const allowed = Boolean(origin) && isHubUrl(origin)
+  const base = {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  }
+  if (allowed) {
+    base['access-control-allow-origin'] = origin
+    base.vary = 'Origin'
+  }
+  if (origin && !allowed) {
+    res.writeHead(403, base)
+    return res.end(JSON.stringify({ ok: false, error: 'origin-not-allowed' }))
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      ...base,
+      'access-control-allow-methods': 'GET, OPTIONS',
+      'access-control-allow-headers': 'content-type',
+    })
+    return res.end()
+  }
+  if (req.method !== 'GET') {
+    res.writeHead(405, base)
+    return res.end(JSON.stringify({ ok: false, error: 'method-not-allowed' }))
+  }
+  let u
+  try { u = new URL(req.url, 'http://127.0.0.1') } catch {
+    res.writeHead(400, base)
+    return res.end(JSON.stringify({ ok: false, error: 'bad-url' }))
+  }
+  try {
+    const use = u.searchParams.get('use')
+    if (use) {
+      const r = setActiveTemplate(cfg, use)
+      if (!r.ok) {
+        res.writeHead(400, base)
+        return res.end(JSON.stringify({ ok: false, error: r.error }))
+      }
+      say(`TEMPLATE switch=${r.template.id}`)
+    }
+    const templates = listTemplates(cfg).map(({ id, index, name, description }) => ({ id, index, name, description }))
+    const active = templates.find((t) => t.id === activeTemplateId(cfg)) || templates[0]
+    res.writeHead(200, base)
+    return res.end(JSON.stringify({ ok: true, active: active?.id || 'default', index: active?.index, name: active?.name, templates }))
+  } catch (e) {
+    res.writeHead(500, base)
+    return res.end(JSON.stringify({ ok: false, error: e?.message || String(e) }))
+  }
 }
 
 /** 发一次上游，返回 { status, headers, body }
@@ -643,6 +704,7 @@ export function createDivertServer(cfg, opts = {}) {
   const handle = async (req, res) => {
     const cls = classify(req.url, cfg)
     if (cls.kind === 'alive') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok') }
+    if (cls.kind === 'template') return templateControl(req, res, cfg, say)
     let body
     try { body = await readBody(req) }
     catch (e) {

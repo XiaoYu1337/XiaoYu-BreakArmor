@@ -39,9 +39,17 @@ test('角标样式：白底 + 绿字，单一色调，不用荧光', () => {
   assert.doesNotMatch(js, /#39FF14/)
 })
 
-test('角标点击：跳 XiaoYu-BreakArmor 仓库', () => {
+test('角标点击：打开模板菜单，GitHub 作为菜单链接保留', () => {
   const js = badgeJs('')
-  assert.match(js, /window\.open\("https:\/\/github\.com\/XiaoYu1337\/XiaoYu-BreakArmor"/)
+  assert.match(js, /agarmor-template-menu/)
+  assert.match(js, /data-agarmor-tpl/)
+  assert.ok(js.includes('https://github.com/XiaoYu1337/XiaoYu-BreakArmor'))
+  assert.ok(!js.includes('window.open('))
+})
+
+test('角标模板菜单：请求地址跟随 divert.port', () => {
+  const js = badgeJs('', { proxyBase: 'http://127.0.0.1:51234' })
+  assert.ok(js.includes('http://127.0.0.1:51234/__agarmor_template'))
 })
 
 test('背景图：整窗铺满（cover）、压暗保可读、不吃点击', () => {
@@ -73,7 +81,7 @@ test('角标：2.41.1 的本地 Hub 走 http，也能命中注入 URL 规则', (
   assert.ok(!re.test('http://127.0.0.1.evil.example/'))
 })
 
-test('角标：旧 v18 注入块会被 v19 替换，不叠加两份', () => {
+test('角标：旧版本注入块会被新版本替换，不叠加两份', () => {
   const r = injectBadge(asarWith('console.log("main")\n/* agarmor-badge v18 */\nOLD_INJECTION\n'))
   assert.equal(r.changed, true)
   const text = r.override.toString('utf8')
