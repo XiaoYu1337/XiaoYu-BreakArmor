@@ -19,7 +19,7 @@ import { join } from 'node:path'
 export const RED_LABEL = {
   'host-not-found': '找不到 Antigravity 安装目录',
   'binary-missing': 'language_server.exe 不存在',
-  'no-profile': '没有该版本的画像（先跑 host probe / reanchor）',
+  'no-profile': '没有该版本的画像（先跑 host probe / adapt，或直接 ensure --apply）',
   'anchor-coverage': '锚点覆盖不足（版本漂移）',
   'foreign-armor': '检测到外来装甲',
   hookBom: 'hooks.json 带 BOM（整组会静默失效）',

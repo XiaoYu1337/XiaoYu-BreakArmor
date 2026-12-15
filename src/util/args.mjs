@@ -49,6 +49,7 @@ export const USAGE = `agarmor <command> [options]
   host probe [--json]                   宿主画像 / 锚点存活 / 形状门
   install  [--apply] [--layer=]         分层安装（默认 dry-run）
   ensure   [--apply] [--force]          幂等自愈
+  adapt    [--apply]                    无画像时自动生成当前版本画像（默认 dry-run）
   rollback --layer=                      单层还原
   uninstall [--apply]                   全量逆放
   reanchor [--accept=|--accept-all]     重锚流水线

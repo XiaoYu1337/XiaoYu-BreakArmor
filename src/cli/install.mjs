@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
 import { loadProfile } from '../host/profile.mjs'
+import { adaptHost } from '../host/adapt.mjs'
 import { processRunning } from '../probe/alive.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
@@ -26,7 +27,31 @@ export function run(cfg, { flags, opts }) {
   // 装回来就解除"卸载后不许自愈"的闸：看门狗只认这个标记，不认文件时间
   if (flags.apply) { try { rmSync(join(cfg.stateDir, 'armor-off'), { force: true }) } catch {} }
   const workspaces = opts.workspaces ? String(opts.workspaces).split(',').filter(Boolean) : []
-  const prof = loadProfile(cfg)
+  const hostLayers = layers.some((l) => l === 'binary' || l === 'ide')
+  let prof = loadProfile(cfg)
+  if (!prof.ok && prof.error === 'no-profile' && hostLayers) {
+    if (cfg.adapt?.enabled !== false) {
+      const a = adaptHost(cfg, { apply: Boolean(flags.apply) })
+      if (a.ok) {
+        prof = { ok: true, version: a.version, profile: a.profile, path: a.path }
+        log.info(a.already
+          ? `adapt: 已有 ${a.version} 画像`
+          : a.written
+            ? `adapt: ${a.version} 画像已自动生成（base=${a.baseVersion}，自动重锚 ${a.repaired?.length || 0} 条，新判官 ${a.newJudges?.length || 0} 条）`
+            : `adapt: ${a.version} 画像可自动适配（dry-run 未写入）`)
+      } else {
+        log.warn(`adapt: 无法自动生成 ${a.version || ''} 画像（${a.error || '校验未过'}）`)
+        for (const u of (a.unresolved || []).slice(0, 5)) log.warn(`  未通过 ${u.kind || 'anchor'}: ${u.why || ''}`)
+        if (a.newJudges?.length) log.warn(`  新增判官 ${a.newJudges.length} 条，需 reanchor 复核`)
+        if (a.candidatePath) log.info('候选画像: ' + a.candidatePath)
+      }
+    }
+    if (!prof.ok) { log.error('画像不可用: ' + (prof.error || 'adapt-failed')); return EXIT.ACTION }
+  }
+  if (hostLayers && !prof.ok) {
+    log.error('画像不可用: ' + prof.error)
+    return EXIT.ACTION
+  }
   let pending = 0
   let worst = EXIT.OK
   const rows = []

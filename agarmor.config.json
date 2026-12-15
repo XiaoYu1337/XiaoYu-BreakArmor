@@ -48,5 +48,11 @@
               },
     "ensure":  {
                    "settleMs":  180000
+               },
+    "adapt":  {
+                  "enabled":  true,
+                  "minScore":  80,
+                  "minCoverage":  1,
+                  "failOnNewJudges":  true
                }
 }

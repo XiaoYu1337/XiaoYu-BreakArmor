@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
 import { loadProfile } from '../host/profile.mjs'
+import { adaptHost } from '../host/adapt.mjs'
 import { processRunning } from '../probe/alive.mjs'
 import * as binary from '../layers/binary.mjs'
 import * as update from '../layers/update.mjs'
@@ -16,13 +17,31 @@ import * as ide from '../layers/ide.mjs'
 const SOFT = { baseline, rules, hooks }
 
 export function run(cfg, { flags }) {
-  const prof = loadProfile(cfg)
+  let prof = loadProfile(cfg)
   let worst = EXIT.OK
   const rows = []
 
   if (cooling(cfg) && !flags.force) {
     log.warn(`冷却窗内还剩 ${Math.ceil(remainingMs(cfg) / 1000)}s（--force 可越过）`)
     return EXIT.SKIP
+  }
+
+  // 宿主升级后没有画像：先自动适配；看不清的停在这里，不静默降级。
+  if (!prof.ok && prof.error === 'no-profile' && cfg.adapt?.enabled !== false) {
+    const a = adaptHost(cfg, { apply: Boolean(flags.apply) })
+    if (a.ok) {
+      prof = { ok: true, version: a.version, profile: a.profile, path: a.path }
+      log.info(a.already
+        ? `adapt: 已有 ${a.version} 画像`
+        : a.written
+          ? `adapt: ${a.version} 画像已自动生成（base=${a.baseVersion}，自动重锚 ${a.repaired?.length || 0} 条，新判官 ${a.newJudges?.length || 0} 条）`
+          : `adapt: ${a.version} 画像可自动适配（dry-run 未写入）`)
+    } else {
+      log.warn(`adapt: 无法自动生成 ${a.version || ''} 画像（${a.error || '校验未过'}）`)
+      for (const u of (a.unresolved || []).slice(0, 5)) log.warn(`  未通过 ${u.kind || 'anchor'}: ${u.why || ''}`)
+      if (a.newJudges?.length) log.warn(`  新增判官 ${a.newJudges.length} 条，需 reanchor 复核`)
+      if (a.candidatePath) log.info('候选画像: ' + a.candidatePath)
+    }
   }
 
   // 二进制层判定
@@ -48,7 +67,10 @@ export function run(cfg, { flags }) {
   }
 
   // ide 层：要点回本地就重打（写期间应用得关掉）
-  {
+  if (!prof.ok) {
+    rows.push({ layer: 'ide', state: 'blocked:no-profile' })
+    worst = Math.max(worst, EXIT.ACTION)
+  } else {
     const st = ide.status(cfg, prof.ok ? prof.profile : null)
     rows.push({ layer: 'ide', state: st.pending ? 'pending:' + st.notes.join(',') : 'aligned' })
     if (st.pending) {

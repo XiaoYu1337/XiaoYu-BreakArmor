@@ -46,6 +46,18 @@ $info = $probe | ConvertFrom-Json
 if (-not $info.version) { Fail '没找到 Antigravity 安装目录。' '先用官方安装包装好并启动一次，再回来重跑。' }
 
 Write-Host ('[*] 检测到 Antigravity ' + $info.version) -ForegroundColor Cyan
+if ($info.adapt -and -not $info.adapt.ok) {
+  $why = if ($info.adapt.error) {
+    $info.adapt.error
+  } elseif ($info.adapt.newJudges -gt 0) {
+    '相对上一版发现 ' + $info.adapt.newJudges + ' 条新判官'
+  } elseif ($info.adapt.unresolved.Count -gt 0) {
+    '有 ' + $info.adapt.unresolved.Count + ' 个锚点/补丁没过'
+  } else {
+    '锚点或 asar 校验未过'
+  }
+  Fail ('这个版本自动适配未通过：' + $why) '先跑 node bin\agarmor.mjs adapt --apply 看候选画像，再按 docs\05-版本适配.md 处理新判官或死锚。'
+}
 $shape = $info.binary.shape
 $cov = [math]::Round(($info.binary.coverage * 100), 1)
 Write-Host ('[*] 二进制锚点覆盖：' + $cov + '%（形状 ' + $shape + '）') -ForegroundColor Cyan

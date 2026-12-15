@@ -8,12 +8,12 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v3.0.0 · 支持 Antigravity 2.39.0**
+**当前版本 v3.1.0 · 支持 Antigravity 2.39.0 / 2.41.1 + 升级自动适配**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
-<img src="https://img.shields.io/badge/host-Antigravity%202.39.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-199%2F199-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/host-Antigravity%202.41.1-orange" alt="host">
+<img src="https://img.shields.io/badge/tests-203%2F203-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
 [源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md) · [思考锚 A/B](docs/08-思考锚A-B.md)
@@ -61,6 +61,22 @@ flowchart LR
 | L5 二进制 | 判官提示词等长补丁 | `resources/bin/language_server.exe` |
 
 外加 UI：角标与背景插画注入 `app.asar` 的 `dist/main.js`（背景图在 `assets/logo-neon-wm.webp`，换图走 `scripts/prep-bg.py`）。
+
+## 自动适配
+
+宿主升版本不用再逐版手改锚点。`ensure --apply` / `install --apply` 发现当前版本没有画像时，
+会自动从 `profiles/_carried/` 取上一版画像：先重算锚点，再把唯一命中的死锚按意图族自动接上，
+最后校验块补丁、asar 端点和新增判官。全过后写入新画像并继续安装；看门狗走的也是这条路，
+所以升级后下一次巡检会自动恢复。
+
+```powershell
+node bin/agarmor.mjs adapt            # 只看能不能自动适配
+node bin/agarmor.mjs adapt --apply    # 写入画像，下一版从它出发
+```
+
+不能保证 100% 无人值守：重写过的句子如果找不到唯一高置信候选，或出现上一版没有的新判官，
+自动模式会停在 `profile.candidate.json`，再按 `docs/05-版本适配.md` 用 `build-profile` + `reanchor`
+人工补。这是刻意设计的保护——相似度猜不出新判官的权限语义，宁停不静默降级。
 
 ## 容错
 
@@ -132,6 +148,8 @@ cd XiaoYu-BreakArmor
 node bin/agarmor.mjs status           # 每层一句话体检
 node bin/agarmor.mjs verify           # 逐层校验
 node bin/agarmor.mjs doctor           # 环境门（写 exe 前必过）
+node bin/agarmor.mjs adapt            # 新宿主版本：只读预览自动画像
+node bin/agarmor.mjs adapt --apply    # 自动画像并存入 _carried
 node bin/agarmor.mjs install          # dry-run，看每层要改什么
 node bin/agarmor.mjs install --apply --force
 node bin/agarmor.mjs ensure --apply   # 把漂移的层自动打回去
@@ -161,7 +179,7 @@ node bin/agarmor.mjs badge check|push
 ```powershell
 node bin/agarmor.mjs probe measure     # 通过率与剂量-反应
 node bin/agarmor.mjs probe bank        # 看题库
-node --test --test-force-exit "tests/*.test.mjs"   # 199 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 203 条，零依赖
 node bin/agarmor.mjs selftest          # 打包 / 钩子 / 状态机自检
 ```
 

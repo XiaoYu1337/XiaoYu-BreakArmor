@@ -1,5 +1,5 @@
 ================================================
-  XiaoYu-BreakArmor  ·  安装与使用
+  XiaoYu-BreakArmor  ·  安装与使用  ·  v3.1.0
   项目来源：  https://github.com/XiaoYu1337/XiaoYu-BreakArmor
   
 ================================================
@@ -35,8 +35,13 @@
 · 电脑重启后如果 IDE 报账号/网络错误：双击  修正代理.cmd
 · 想确认还在不在：双击  验证.cmd
 · 偶尔被拒：直接点重试 / 重新生成——第二轮会自动升臂（换措辞、换文体、换号），不是把同一句再发一次
-· 代理中途掉线、或官方升级把装甲换掉：装好的看门狗每 3 分钟会自动收（见下）
-· Antigravity 升级以后：关掉 Antigravity，重跑  安装.cmd（会自动重新适配并自检）
+· 代理中途掉线：装好的看门狗每 3 分钟会自动拉起
+· Antigravity 升级以后：看门狗会先自动适配新版本并重新打装甲，不用手工改锚点
+· 自动适配停住时：看 profiles\hosts\<版本>\profile.candidate.json，按 docs\05-版本适配.md 人工补；
+  补完再双击  安装.cmd
+· 想手动预览/写入自动适配：
+    node bin\agarmor.mjs adapt
+    node bin\agarmor.mjs adapt --apply
 · 不要就双击  卸载.cmd（会还原 exe / asar / 规则 / 钩子 / 设置，并停代理、删看门狗）
 
 【它会改你机器上的哪些东西】
@@ -53,14 +58,15 @@
 
 【装不上怎么办】
 · 「没检测到 Node.js」→ 先装 Node 20+ 再重跑
-· 「锚点覆盖低」→ 你的是新版本，脚本会问你；成功后建议把 language_server.exe 发给作者适配
+· 「自动适配未通过」→ 新版本可能加了新判官或改写了锚点；看 adapt 输出和候选画像，
+  按 docs\05-版本适配.md 处理后再重跑  安装.cmd
 · 自检不过 → 关掉 Antigravity 重跑 安装.cmd；仍不行就 卸载.cmd 回原样
 · 界面报「network issue / 账号设置失败」→ 代理没起，双击 修正代理.cmd
 
 【边界（实话）】
 · 服务端请求级过滤拆不掉，偶尔仍会看到 "This request was blocked by Gemini's filters"，
   重发一次通常就过。
-· 改的是 Antigravity 自己的文件，官方大版本升级后必须重跑安装。
+· 改的是 Antigravity 自己的文件；版本升级后会先尝试自动适配，遇到真正的新判官仍需要人工补锚点。
 · 冻结自动更新后，官方新版不会自己来；想升级就先 卸载.cmd。
 
 MIT。

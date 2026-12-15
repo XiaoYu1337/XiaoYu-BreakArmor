@@ -20,6 +20,7 @@ export function run(cfg, { flags, opts }) {
   const covered = [
     ...(profile.sentencePatches || []), ...(profile.fixedPatches || []), ...(profile.linePatches || []),
   ].map((p) => skeletonOf(p.probe))
+  covered.push(...(profile.judgeSkeletons || []))
   const fresh = scanNewJudges(buf, covered)
   if (fresh.length) {
     log.warn(`发现 ${fresh.length} 条画像里没有的判官段落（只提示，不自动打）：`)

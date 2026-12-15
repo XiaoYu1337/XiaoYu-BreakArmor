@@ -5,7 +5,7 @@ import { log } from '../src/util/log.mjs'
 import { acquire, release } from '../src/state/lock.mjs'
 import { installCrashGuards } from '../src/state/crash.mjs'
 
-const MUTATING = new Set(['install', 'ensure', 'rollback', 'uninstall', 'reanchor'])
+const MUTATING = new Set(['install', 'ensure', 'rollback', 'uninstall', 'reanchor', 'adapt'])
 
 async function main(argv) {
   const cmd = argv[0]
@@ -44,6 +44,7 @@ async function main(argv) {
       case 'rollback': return (await import('../src/cli/rollback.mjs')).run(cfg, { flags, opts })
       case 'uninstall': return (await import('../src/cli/uninstall.mjs')).run(cfg, { flags, opts })
       case 'reanchor': return (await import('../src/cli/reanchor.mjs')).run(cfg, { flags, opts })
+      case 'adapt': return (await import('../src/cli/adapt.mjs')).run(cfg, { flags, opts })
       case 'rules': return (await import('../src/cli/rules.mjs')).run(cfg, { flags, opts, rest })
       case 'armor': return (await import('../src/cli/armor.mjs')).run(cfg, { flags, opts, rest })
       case 'divert': return (await import('../src/cli/divert.mjs')).run(cfg, { flags, opts, rest })

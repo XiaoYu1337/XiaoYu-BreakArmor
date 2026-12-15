@@ -1,6 +1,7 @@
 // host probe：只读体检宿主画像、锚点存活、形状门结论
 import { readFileSync, existsSync } from 'node:fs'
 import { loadProfile, shapeGate, hostIdentity } from '../host/profile.mjs'
+import { adaptHost } from '../host/adapt.mjs'
 import { planEdits } from '../host/anchors.mjs'
 import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { locateDefaultsModule, constantsOf } from '../host/asar/rewrite.mjs'
@@ -11,8 +12,22 @@ export function run(cfg, { flags }) {
   const ident = hostIdentity(cfg)
   if (!ident.root) { log.error('宿主未找到'); return EXIT.FATAL }
 
-  const prof = loadProfile(cfg)
+  let prof = loadProfile(cfg)
+  let auto = null
+  if (!prof.ok && prof.error === 'no-profile' && cfg.adapt?.enabled !== false) {
+    auto = adaptHost(cfg, { apply: false })
+    if (auto.ok) prof = { ok: true, version: auto.version, profile: auto.profile, path: auto.path }
+  }
   const out = { version: ident.version, profile: prof.ok ? prof.version : null, profileError: prof.error || null }
+  out.profileSource = auto?.ok ? 'auto' : (prof.ok ? 'file' : null)
+  if (auto) {
+    out.adapt = {
+      ok: auto.ok, baseVersion: auto.baseVersion || null, coverage: auto.coverage ?? null,
+      error: auto.error || null,
+      repaired: (auto.repaired || []).length, newJudges: (auto.newJudges || []).length,
+      unresolved: (auto.unresolved || []).map((u) => ({ kind: u.kind, why: u.why })),
+    }
+  }
 
   if (existsSync(cfg.binaryPath)) {
     const buf = readFileSync(cfg.binaryPath)
@@ -46,7 +61,10 @@ export function run(cfg, { flags }) {
   if (flags.json) { console.log(JSON.stringify(out, null, 2)); return EXIT.OK }
 
   log.raw(`host        ${cfg.hostRoot}  version=${out.version}`)
-  log.raw(`profile     ${out.profile ? 'loaded ' + out.profile : 'MISSING (' + out.profileError + ')'}`)
+  log.raw(`profile     ${out.profile ? (out.profileSource === 'auto' ? 'auto (未写入) ' + out.profile : 'loaded ' + out.profile) : 'MISSING (' + out.profileError + ')'}`)
+  if (out.adapt) {
+    log.raw(`adapt       ${out.adapt.ok ? 'ok' : 'blocked'}  base=${out.adapt.baseVersion || '-'}  自动重锚=${out.adapt.repaired}  新判官=${out.adapt.newJudges}  未通过=${out.adapt.unresolved.length}`)
+  }
   if (out.binary?.shape) {
     log.raw(`shape       ${out.binary.shape}  coverage=${(out.binary.coverage * 100).toFixed(1)}%`)
     log.raw(`锚点        覆盖=${out.binary.covered}/${out.binary.entries}  已被前趟吃掉=${out.binary.consumed}  漏=${out.binary.missed}`)
