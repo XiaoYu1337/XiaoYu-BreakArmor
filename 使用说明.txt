@@ -1,5 +1,5 @@
 ================================================
-  XiaoYu-BreakArmor  ·  安装与使用  ·  v3.1.0
+  XiaoYu-BreakArmor  ·  安装与使用  ·  v3.2.0
   项目来源：  https://github.com/XiaoYu1337/XiaoYu-BreakArmor
   
 ================================================
@@ -42,6 +42,10 @@
 · 想手动预览/写入自动适配：
     node bin\agarmor.mjs adapt
     node bin\agarmor.mjs adapt --apply
+· 想切换提示词模板：
+    node bin\agarmor.mjs template use 1    （模板1：项目默认全量）
+    node bin\agarmor.mjs template use 2    （模板2：精度约束，叠在当前注入帧上）
+    切换后下一轮请求生效，不用重启代理
 · 不要就双击  卸载.cmd（会还原 exe / asar / 规则 / 钩子 / 设置，并停代理、删看门狗）
 
 【它会改你机器上的哪些东西】

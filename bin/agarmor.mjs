@@ -45,6 +45,7 @@ async function main(argv) {
       case 'uninstall': return (await import('../src/cli/uninstall.mjs')).run(cfg, { flags, opts })
       case 'reanchor': return (await import('../src/cli/reanchor.mjs')).run(cfg, { flags, opts })
       case 'adapt': return (await import('../src/cli/adapt.mjs')).run(cfg, { flags, opts })
+      case 'template': return (await import('../src/cli/template.mjs')).run(cfg, { flags, opts, rest })
       case 'rules': return (await import('../src/cli/rules.mjs')).run(cfg, { flags, opts, rest })
       case 'armor': return (await import('../src/cli/armor.mjs')).run(cfg, { flags, opts, rest })
       case 'divert': return (await import('../src/cli/divert.mjs')).run(cfg, { flags, opts, rest })

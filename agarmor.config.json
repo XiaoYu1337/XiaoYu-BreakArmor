@@ -49,6 +49,9 @@
     "ensure":  {
                    "settleMs":  180000
                },
+    "templates":  {
+                      "active":  "default"
+                  },
     "adapt":  {
                   "enabled":  true,
                   "minScore":  80,

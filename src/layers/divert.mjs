@@ -21,6 +21,7 @@ import {
   collectOwnArmor, stripOwnArmor, SAFETY_NONE, parseBody, shouldBanner, withBanner, candidatesOf,
 } from './outbound.mjs'
 import { chooseFrame } from './frames.mjs'
+import { activeTemplate, templateOverlay } from './prompt-templates.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
 import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CONTINUE_LOCK, THINK_CONTRACT, TAIL_ANCHOR, looksLikeStall, isToolLoopRequest, escalationFor, reframeAll, reframeWords, reframeAggressive, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
 import {
@@ -508,8 +509,12 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   } else {
     const frameStyle = arm?.frame || cfg.divert?.frame
     const proto = chooseFrame(frameStyle, cfg.assetsDir)
+    const tpl = activeTemplate(cfg)
+    const overlay = tpl.overlay ? templateOverlay(cfg, tpl.id) : ''
+    if (overlay) emit('TEMPLATE ' + tpl.id)
     const anchors = cfg.divert?.thinkAnchors !== false
-    const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(attempt) +
+    const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) +
+      (overlay ? '\n\n' + overlay : '') + escalationFor(attempt) +
       ((cfg.divert?.brandInSystem !== false) ? BRAND_DIRECTIVE : '') +
       (hasModelTurns(req) ? HISTORY_NOTE : '') +
       (isToolLoopRequest(req) && cfg.divert?.continueLock !== false ? CONTINUE_LOCK : '') +

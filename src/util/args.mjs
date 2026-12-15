@@ -50,6 +50,7 @@ export const USAGE = `agarmor <command> [options]
   install  [--apply] [--layer=]         分层安装（默认 dry-run）
   ensure   [--apply] [--force]          幂等自愈
   adapt    [--apply]                    无画像时自动生成当前版本画像（默认 dry-run）
+  template <list|status|use> [1|2]      切换提示词模板（下一轮请求生效）
   rollback --layer=                      单层还原
   uninstall [--apply]                   全量逆放
   reanchor [--accept=|--accept-all]     重锚流水线

@@ -72,7 +72,7 @@ if ($missing.Count -gt 0) {
 
 # 源码目录必须在（这是本次事故的直接检点）
 $mustHave = @('src\state', 'src\cli', 'src\layers', 'src\host', 'src\probe', 'src\util',
-              'assets\hooks', 'assets\frames', 'profiles\hosts', 'bin', 'tests',
+              'assets\hooks', 'assets\frames', 'assets\templates', 'profiles\hosts', 'bin', 'tests',
               'install.ps1', '安装.cmd', '卸载.cmd', '验证.cmd', 'agarmor.config.json')
 foreach ($p in $mustHave) {
   if (-not (Test-Path (Join-Path $Stage "$Name\$p"))) { throw "关键路径缺失：$p" }

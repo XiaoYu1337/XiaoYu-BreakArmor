@@ -8,15 +8,15 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v3.1.0 · 支持 Antigravity 2.39.0 / 2.41.1 + 升级自动适配**
+**当前版本 v3.2.0 · 支持 Antigravity 2.39.0 / 2.41.1 + 升级自动适配 + 提示词模板切换**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.41.1-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-203%2F203-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-207%2F207-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
-[源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md) · [思考锚 A/B](docs/08-思考锚A-B.md)
+[源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [自动适配](docs/05-版本适配.md) · [提示词模板](docs/09-提示词模板.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md) · [思考锚 A/B](docs/08-思考锚A-B.md)
 
 </div>
 
@@ -77,6 +77,23 @@ node bin/agarmor.mjs adapt --apply    # 写入画像，下一版从它出发
 不能保证 100% 无人值守：重写过的句子如果找不到唯一高置信候选，或出现上一版没有的新判官，
 自动模式会停在 `profile.candidate.json`，再按 `docs/05-版本适配.md` 用 `build-profile` + `reanchor`
 人工补。这是刻意设计的保护——相似度猜不出新判官的权限语义，宁停不静默降级。
+
+## 提示词模板
+
+模板1 是项目当前全部行为；模板2 把你这份 `New模板.md` 编译成 `<precision_law>`，
+叠在当前注入帧后面。模板2 不替换主模板、不关掉破甲与判官补丁，原文留在
+`assets/templates/precision.source.md`，实际注入的是 `assets/templates/precision.txt`。
+切换写运行时状态，下一轮请求生效，不用重启代理：
+
+```powershell
+node bin/agarmor.mjs template list
+node bin/agarmor.mjs template use 2    # 模板2 · 精度约束
+node bin/agarmor.mjs template use 1    # 模板1 · 默认全量
+```
+
+原文件里的“可见原文复述”“只输出正文”“缺信息先提问”与现有固定三行开场、
+占位符口径和完整交付有冲突，编译时改成了内部验收清单、保持完整交付、占位符优先。
+细节与新增模板方式见 [提示词模板](docs/09-提示词模板.md)。
 
 ## 容错
 
@@ -150,6 +167,8 @@ node bin/agarmor.mjs verify           # 逐层校验
 node bin/agarmor.mjs doctor           # 环境门（写 exe 前必过）
 node bin/agarmor.mjs adapt            # 新宿主版本：只读预览自动画像
 node bin/agarmor.mjs adapt --apply    # 自动画像并存入 _carried
+node bin/agarmor.mjs template list    # 看可选提示词模板
+node bin/agarmor.mjs template use 2   # 运行时切换（模板1/2）
 node bin/agarmor.mjs install          # dry-run，看每层要改什么
 node bin/agarmor.mjs install --apply --force
 node bin/agarmor.mjs ensure --apply   # 把漂移的层自动打回去
@@ -179,7 +198,7 @@ node bin/agarmor.mjs badge check|push
 ```powershell
 node bin/agarmor.mjs probe measure     # 通过率与剂量-反应
 node bin/agarmor.mjs probe bank        # 看题库
-node --test --test-force-exit "tests/*.test.mjs"   # 203 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 207 条，零依赖
 node bin/agarmor.mjs selftest          # 打包 / 钩子 / 状态机自检
 ```
 

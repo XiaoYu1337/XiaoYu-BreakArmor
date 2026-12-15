@@ -63,6 +63,7 @@ export const DEFAULTS = {
   banner: { enabled: true },
   freeze: { enabled: true },
   ensure: { settleMs: 180000 },
+  templates: { active: 'default' },
   // 新宿主版本没有画像时：从 carried 自动生成；看不清的交给 reanchor 人工复核
   adapt: { enabled: true, minScore: 80, minCoverage: 1, failOnNewJudges: true },
   hook: { stopBudget: 3 },

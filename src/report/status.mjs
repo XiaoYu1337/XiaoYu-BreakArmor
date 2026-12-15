@@ -14,6 +14,7 @@ import { MARK as BADGE_MARK } from '../layers/badge.mjs'
 import { processRunning } from '../probe/alive.mjs'
 import { listening } from '../probe/alive.mjs'
 import { detectByok, byokNote } from '../probe/byok.mjs'
+import { activeTemplate } from '../layers/prompt-templates.mjs'
 import { join } from 'node:path'
 
 export const RED_LABEL = {
@@ -50,6 +51,10 @@ export function collectStatus(cfg) {
   const prof = loadProfile(cfg)
   out.profile = { version: prof.version || info.version, present: prof.ok, error: prof.error }
   if (!prof.ok) red('no-profile', prof.error)
+  try {
+    const t = activeTemplate(cfg)
+    out.template = { id: t.id, index: t.index, name: t.name }
+  } catch { out.template = null }
 
   if (prof.ok && existsSync(cfg.binaryPath)) {
     const buf = readFileSync(cfg.binaryPath)
@@ -155,6 +160,7 @@ export function statusLines(s) {
   const L = []
   L.push(`宿主      ${s.host.root || '(未找到)'}  版本=${s.host.version || '?'}`)
   L.push(`画像      ${s.profile.present ? '已加载 ' + s.profile.version : '缺失 (' + s.profile.error + ')'}`)
+  L.push(`模板      ${s.template ? s.template.name + ' (' + s.template.id + ')' : '(未检查)'}`)
   const b = s.layers.binary
   L.push(`binary    ${b ? (b.armored ? 'ARMORED' : 'not armored') + `  ${b.shape}  可覆盖锚点=${b.residual}/${b.total}` : '(未检查)'}`)
   const i = s.layers.ide
