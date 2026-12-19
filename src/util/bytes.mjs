@@ -6,6 +6,17 @@
 //  - 所有编辑排序后必须无重叠，重叠直接丢（完全包含）或裁齐（部分相交），并计数上报
 export const SPACE = 0x20
 export const NL = 0x0a
+const UTF8 = new TextDecoder('utf-8', { fatal: true })
+
+/** 行级补丁只对纯文本行展开为整行；混入 protobuf 二进制描述符的行必须退回只换锚点 */
+function isTextLine(buf, a, b) {
+  for (let i = a; i < b; i++) {
+    const c = buf[i]
+    if (c === 0x09) continue
+    if (c < 0x20 || c === 0x7f) return false
+  }
+  try { UTF8.decode(buf.subarray(a, b)); return true } catch { return false }
+}
 
 /** 构造等长替换；放不下返回 null */
 export function equalLength(find, repl) {
@@ -59,8 +70,9 @@ export function collectEdits(buf, entries, { mode = 'substring', maxLine = 1400 
       i = k + 1
       if (mode === 'line') {
         const [a, b] = lineBounds(buf, k)
-        if (b - a > maxLine) {
-          if (rbytes > pbuf.length) { skipped++; reasons.push('line-too-long'); continue }
+        if (b - a > maxLine || !isTextLine(buf, a, b)) {
+          const why = b - a > maxLine ? 'line-too-long' : 'line-binary-fit'
+          if (rbytes > pbuf.length) { skipped++; reasons.push(why); continue }
           edits.push({ from: k, to: k + pbuf.length, repl, entry: idx })
         } else {
           if (rbytes > b - a) { skipped++; reasons.push('line-fit'); continue }

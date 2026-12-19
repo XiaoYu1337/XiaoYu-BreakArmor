@@ -1,5 +1,5 @@
 ================================================
-  XiaoYu-BreakArmor  ·  安装与使用  ·  v3.3.1
+  XiaoYu-BreakArmor  ·  安装与使用  ·  v3.3.2
   项目来源：  https://github.com/XiaoYu1337/XiaoYu-BreakArmor
   
 ================================================

@@ -1,9 +1,9 @@
 {
     "name":  "xiaoyu-breakarmor",
-    "version":  "3.3.1",
+    "version":  "3.3.2",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v3 for 2.39.0/2.41.1 with automatic host-profile adaptation and a floating badge prompt-template switcher: policy frame, arm matrix, early gate, long-context slimming, watchdog",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v3 for 2.39.0/2.41.1/2.42.0 with automatic host-profile adaptation and a floating badge prompt-template switcher: policy frame, arm matrix, early gate, long-context slimming, watchdog",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

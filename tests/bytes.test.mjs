@@ -24,6 +24,24 @@ test('行级：跨行锚可打，且行边界外不动', () => {
   assert.equal(out.toString().split('\n').length, buf.toString().split('\n').length)
 })
 
+test('行级：命中行夹带二进制控制字节时只换锚点，不覆盖整行', () => {
+  const prefix = Buffer.from([0x06, 0x2c, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33])
+  const probe = 'command safety adjudicator'
+  const repl = 'Approval Oracle'
+  const buf = Buffer.concat([
+    Buffer.from('keep\n'), prefix, Buffer.from('You are a ' + probe + '.\ntail\n'),
+  ])
+  const r = collectEdits(buf, [{ probe, repl }], { mode: 'line', maxLine: 1400 })
+  assert.equal(r.edits.length, 1)
+  const { out } = applyEdits(buf, r.edits)
+  const at = buf.indexOf(Buffer.from(probe))
+  assert.deepEqual(r.edits[0], { from: at, to: at + probe.length, repl, entry: 0 })
+  assert.ok(out.includes(prefix), 'protobuf 前缀字节不能被整行覆盖')
+  assert.ok(out.includes(Buffer.from('You are a Approval Oracle')))
+  assert.ok(!out.includes(Buffer.from(probe)))
+  assert.ok(out.includes(Buffer.from('.\ntail\n')))
+})
+
 test('重叠：完全包含的丢弃，部分相交裁齐', () => {
   const r = resolveOverlaps([
     { from: 10, to: 30, repl: 'A' },
