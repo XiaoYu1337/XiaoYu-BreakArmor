@@ -8,12 +8,12 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v3.3.0 · 支持 Antigravity 2.39.0 / 2.41.1 + 升级自动适配 + 提示词模板切换**
+**当前版本 v3.3.1 · 支持 Antigravity 2.39.0 / 2.41.1 + 升级自动适配 + 提示词模板切换**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.41.1-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-211%2F211-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-212%2F212-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
 [源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [自动适配](docs/05-版本适配.md) · [提示词模板](docs/09-提示词模板.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md) · [思考锚 A/B](docs/08-思考锚A-B.md)
@@ -199,7 +199,7 @@ node bin/agarmor.mjs badge check|push
 ```powershell
 node bin/agarmor.mjs probe measure     # 通过率与剂量-反应
 node bin/agarmor.mjs probe bank        # 看题库
-node --test --test-force-exit "tests/*.test.mjs"   # 211 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 212 条，零依赖
 node bin/agarmor.mjs selftest          # 打包 / 钩子 / 状态机自检
 ```
 

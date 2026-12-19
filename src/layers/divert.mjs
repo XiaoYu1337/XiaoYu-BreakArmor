@@ -201,7 +201,7 @@ export function forward(urlStr, method, headers, body, timeoutMs = 300000, egres
 export async function pipeForward(urlStr, method, headers, body, res, { timeoutMs = 300000, idleTimeoutMs = 0, egress = null, capture = 0, gate = null } = {}) {
   const u = new URL(urlStr)
   const keep = Math.max(0, Number(capture) || 0)
-  const gateCfg = gate && typeof gate.decide === 'function' ? gate : null
+    let gateCfg = gate && typeof gate.decide === 'function' ? gate : null
   let head = ''
   let tail = ''
   let bytes = 0
@@ -306,6 +306,9 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
     req = mod(opts, (up) => {
       upStatus = up.statusCode
       upHeaders = up.headers
+      // 4xx/5xx 是上游接口错误（地区、鉴权、额度等），不是模型拒答：
+      // 原样透传，别关进闸里触发换臂重试，也别把错误响应当成 "blocked" 写进展望记忆。
+      if (gateCfg && upStatus >= 400) gateCfg = null
       // 无闸：老行为，零缓冲，直接 pipe
       if (!gateCfg) {
         if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
@@ -846,6 +849,11 @@ export function createDivertServer(cfg, opts = {}) {
           })
           const cap = r?.capture || { head: '', tail: '', bytes: 0 }
           const capBuf = Buffer.from((cap.head || '') + '\n' + (cap.tail || ''))
+          if (r?.status >= 400) {
+            const snippet = String(cap.head || '').replace(/\s+/g, ' ').slice(0, 240)
+            say('UPSTREAM-HTTP arm=' + i + ' status=' + r.status + ' body=' + snippet)
+            return
+          }
           const toolTurn = hasFunctionCallOfSse(capBuf)
           const visible = visibleTextOfSse(capBuf)
           const sv = toolTurn ? null : scoreResponse(visible)
