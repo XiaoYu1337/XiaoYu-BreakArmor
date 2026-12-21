@@ -1,9 +1,9 @@
 {
     "name":  "xiaoyu-breakarmor",
-    "version":  "3.3.2",
+    "version":  "4.0.0",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v3 for 2.39.0/2.41.1/2.42.0 with automatic host-profile adaptation and a floating badge prompt-template switcher: policy frame, arm matrix, early gate, long-context slimming, watchdog",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4 for 2.39.0/2.41.1/2.42.0: Core/Adapter architecture, thinking-aware early gate, bucket-aware precision template 2 with anti-laziness gate, evidence-based arm scheduler, structured events & Scoreboard v2",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },
@@ -15,6 +15,7 @@
                     "status":  "node bin/agarmor.mjs status",
                     "verify":  "node bin/agarmor.mjs verify",
                     "doctor":  "node bin/agarmor.mjs doctor",
+                    "eval":  "node bin/agarmor.mjs eval report",
                     "build:profile":  "node scripts/build-profile.mjs",
                     "test":  "node --test --test-concurrency=1 --test-force-exit \"tests/*.test.mjs\""
                 },

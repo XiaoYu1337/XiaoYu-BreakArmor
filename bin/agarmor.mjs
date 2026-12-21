@@ -34,6 +34,7 @@ async function main(argv) {
         return (await import('../src/cli/host.mjs')).run(cfg, { flags, opts })
       }
       case 'probe': return (await import('../src/cli/probe.mjs')).run(cfg, { flags, opts, rest })
+      case 'eval': return (await import('../src/cli/eval.mjs')).run(cfg, { flags, opts, rest })
       case 'selftest': return (await import('../src/cli/selftest.mjs')).runSelftest(cfg).then((r) => {
         for (const it of r.results) log.raw(`${it.ok ? 'OK  ' : 'FAIL'} ${it.name}${it.detail ? '  ' + it.detail : ''}`)
         log.raw(r.ok ? '\nselftest PASS' : '\nselftest FAIL')

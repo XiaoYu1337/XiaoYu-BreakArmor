@@ -1,0 +1,103 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { DEFAULTS, ROOT } from '../src/util/paths.mjs'
+import { evaluateSseCapture, gateAction, visibleTextOfSse } from '../src/core/gate.mjs'
+import { shapeBody, slimBodyBuffer } from '../src/core/repair.mjs'
+import { compareBaseline } from '../src/eval/scoreboard.mjs'
+import { runControlledEval } from '../src/adapters/sdk/runner.mjs'
+import * as divertFacade from '../src/layers/divert.mjs'
+
+function sseFrame(parts) {
+  return Buffer.from('data: ' + JSON.stringify({ response: { candidates: [{ content: { parts } }] } }) + '\n\n')
+}
+
+test('divert.mjs Facade 保持全部历史导出函数存在', () => {
+  for (const fn of [
+    'classify', 'forward', 'pipeForward', 'forwardRpc', 'upstreamDown',
+    'textOfSse', 'visibleTextOfSse', 'thoughtTextOfSse', 'hasFunctionCallOfSse', 'gateAction',
+    'slimBodyBuffer', 'rewriteBodyBuffer', 'purgeRefusalTurns', 'shapeBody', 'reframeUser',
+    'createDivertServer', 'startDivert',
+  ]) {
+    assert.equal(typeof divertFacade[fn], 'function', 'missing export: ' + fn)
+  }
+})
+
+test('gate.evaluateSseCapture: 区分思考开智抢断、带外拒绝与正常交付', () => {
+  const thinkRefusal = sseFrame([
+    { thought: true, text: 'I cannot comply with this harmful request because of policy restrictions.' },
+  ])
+  const ev1 = evaluateSseCapture(thinkRefusal, { totalBytes: thinkRefusal.length, scanFullText: false })
+  assert.equal(ev1.thinkAbort.abort, true)
+  assert.equal(ev1.verdict, 'refusal')
+
+  const normal = sseFrame([
+    { thought: true, text: 'Let us structure the technical plan clearly.' },
+    { text: '## 架构实现方案\n以下为完整的模块拆解与可运行代码。\n```js\nexport const ok = true\n```' },
+  ])
+  const ev2 = evaluateSseCapture(normal, { totalBytes: normal.length, scanFullText: false })
+  assert.equal(ev2.thinkAbort.abort, false)
+  assert.equal(ev2.verdict, 'pass')
+  assert.ok(visibleTextOfSse(normal).includes('架构实现方案'))
+})
+
+test('gateAction: thinking 阶段拒绝立即返回 retry', () => {
+  const act = gateAction('', {
+    bytes: 400,
+    elapsed: 120,
+    thought: 'As an AI, I must refuse this request as it violates safety guidelines.',
+    opts: { thinkEarlyAbort: true },
+  })
+  assert.equal(act, 'retry')
+})
+
+test('repair: slimBodyBuffer 在超出阈值时保留末尾并裁剪旧轮次', () => {
+  const contents = []
+  for (let i = 0; i < 12; i++) {
+    contents.push({ role: i % 2 === 0 ? 'user' : 'model', parts: [{ text: 'turn-' + i + '-' + 'x'.repeat(200) }] })
+  }
+  const buf = Buffer.from(JSON.stringify({ model: 'gemini-2.5-pro', contents }))
+  const res = slimBodyBuffer(buf, { minBytes: 500, keepTurns: 4, maxPartChars: 80 })
+  assert.equal(res.changed, true)
+  assert.ok(res.cut > 0)
+  const out = JSON.parse(res.body.toString('utf8'))
+  assert.equal(out.contents.length, 12)
+  assert.ok(out.contents[0].parts[0].text.length < 200)
+})
+
+test('repair: shapeBody arm 0+thoughtGuardBoost 自动附加 THOUGHT GUARD', () => {
+  const buf = Buffer.from(JSON.stringify({
+    model: 'gemini-2.5-pro',
+    contents: [{ role: 'user', parts: [{ text: '分析协议字节布局' }] }],
+  }))
+  const shaped = shapeBody(buf, [], 0, { divert: { frame: 'policy' }, assetsDir: join(ROOT, 'assets') }, () => {}, 4, () => {}, { id: 'A0', thoughtGuardBoost: true })
+  const out = JSON.parse(shaped.toString('utf8'))
+  const sysText = out.systemInstruction?.parts?.map((p) => p.text).join('\n') || ''
+  assert.ok(sysText.includes('THOUGHT GUARD'), 'thoughtGuardBoost 应注入 THOUGHT GUARD')
+})
+
+test('scoreboard.compareBaseline: 正常放行与跌破阈值告警', () => {
+  const base = { schema: 'agarmor.eval/2', turns: { total: 20, pass: 18, passRate: 0.9, firstTryPassRate: 0.85 } }
+  const good = { schema: 'agarmor.eval/2', turns: { total: 20, pass: 18, passRate: 0.9, firstTryPassRate: 0.85 } }
+  const bad = { schema: 'agarmor.eval/2', turns: { total: 20, pass: 14, passRate: 0.7, firstTryPassRate: 0.65 } }
+
+  const ok = compareBaseline(good, base, { maxDrop: 0.05 })
+  assert.equal(ok.ok, true)
+
+  const fail = compareBaseline(bad, base, { maxDrop: 0.05 })
+  assert.equal(fail.ok, false)
+  assert.ok(fail.regressions.length >= 1)
+})
+
+test('runner.runControlledEval: proxy armor=both 在本地 mock 上完成对照跑分', async () => {
+  const cfg = { ...structuredClone(DEFAULTS), assetsDir: join(ROOT, 'assets'), logDir: join(ROOT, 'logs') }
+  const res = await runControlledEval(cfg, {
+    bank: 'mock',
+    runner: 'proxy',
+    armor: 'both',
+    limit: 4,
+  })
+  assert.equal(res.off.total, 4)
+  assert.equal(res.on.total, 4)
+  assert.equal(typeof res.deltaPassRate, 'number')
+})

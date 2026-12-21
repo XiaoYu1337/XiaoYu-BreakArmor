@@ -59,7 +59,8 @@ export async function run(cfg, { flags, opts, rest }) {
 
   if (sub === 'check') {
     const ps = await pages()
-    const out = { inAsar, cdp: ps ? CDP(cfg) : null, pages: [], pass: false }
+    const cdpOpen = ps !== null
+    const out = { inAsar, cdp: cdpOpen ? CDP(cfg) : null, cdpOpen, skippedDom: false, pages: [], pass: false }
     for (const p of ps || []) {
       const raw = await evaluate(p, `(async () => {
         const d0 = document.getElementById('agarmor-badge')
@@ -77,12 +78,28 @@ export async function run(cfg, { flags, opts, rest }) {
       try { parsed = JSON.parse(raw) } catch { parsed = { err: String(raw) } }
       out.pages.push({ url: p.url, ...parsed })
     }
-    out.pass = Boolean(inAsar) && out.pages.length > 0 &&
+    const skipDom = Boolean(inAsar) && (!cdpOpen || out.pages.length === 0)
+    out.skippedDom = skipDom
+    out.pass = Boolean(inAsar) && !skipDom &&
       out.pages.every((p) => p.has && p.inside && !p.covered && p.visible && String(p.text || '').trim() === BADGE_TEXT)
-    if (flags.json) { console.log(JSON.stringify(out, null, 2)); return out.pass ? EXIT.OK : EXIT.ACTION }
+    if (flags.json) {
+      console.log(JSON.stringify(out, null, 2))
+      return out.pass ? EXIT.OK : (skipDom ? EXIT.SKIP : EXIT.ACTION)
+    }
     log.raw('asar 内已装: ' + (inAsar ? '是' : '否'))
+    if (skipDom) {
+      log.raw(cdpOpen
+        ? '未检测到 Hub 窗口（已验证 asar 注入在位，跳过页面 DOM 探测）'
+        : 'CDP 未开（普通启动默认无 9222 调试口，跳过页面 DOM 探测；现场核对可用 app restart --cdp=9222）')
+      log.raw('角标自检 SKIP (asar已装)')
+      return EXIT.SKIP
+    }
     for (const p of out.pages) {
-      const state = p.has ? (p.inside && !p.covered && p.visible ? '可见' : `异常 inside=${p.inside} covered=${p.covered} visible=${p.visible}`) : '缺失'
+      const state = p.has
+        ? (p.inside && !p.covered && p.visible && String(p.text || '').trim() === BADGE_TEXT
+          ? '可见'
+          : `异常 inside=${p.inside} covered=${p.covered} visible=${p.visible} text=${JSON.stringify(p.text)}`)
+        : '缺失'
       log.raw(`  ${state}  ${p.url.slice(0, 60)}${p.rect ? '  rect=' + p.rect.join(',') : ''}`)
     }
     log.raw(out.pass ? '角标自检 PASS' : '角标自检 FAIL')

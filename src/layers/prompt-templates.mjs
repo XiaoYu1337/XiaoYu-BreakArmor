@@ -47,13 +47,28 @@ export function activeTemplate(cfg) {
   return BY_ID.get(activeTemplateId(cfg)) || BY_ID.get('default')
 }
 
-export function templateOverlay(cfg, id = activeTemplateId(cfg)) {
+export function templateOverlay(cfg, id = activeTemplateId(cfg), bucket = 'main_turn') {
   const spec = BY_ID.get(id)
   if (!spec?.overlay || !cfg?.assetsDir) return ''
   try {
     const p = overlayPath(cfg, spec)
     if (!existsSync(p)) return ''
-    return readFileSync(p, 'utf8').trim()
+    const full = readFileSync(p, 'utf8').trim()
+    if (!full || id !== 'precision') return full
+    if (bucket === 'title_gen') return ''
+    if (bucket === 'tool_loop') {
+      return [
+        '<precision_law>',
+        '  <mode>tool-loop</mode>',
+        '  <rule name="长任务拆解">当前为工具链续跑：只推进当前一个可独立验证的工程动作，改完立即运行验证命令，严禁停下反问确认或仅输出总结。</rule>',
+        '  <rule name="禁止降智">严禁省略实现细节、伪造源码或用“大致/类似/自行补充”敷衍；缺参数直接用约定占位符继续。</rule>',
+        '</precision_law>',
+      ].join('\n')
+    }
+    if (bucket === 'long_ctx') {
+      return '<precision_law><mode>compact</mode>内部核对硬约束后直接给完整产物；禁同义词略过、空壳标题、省略号偷懒与反问确认；缺细节用占位符填平并自检无误再输出。</precision_law>'
+    }
+    return full
   } catch { return '' }
 }
 

@@ -52,6 +52,9 @@ export const DEFAULTS = {
     gateMs: 1500,
     gateFlushChars: 120,
     gateBudgetMs: 20000,
+    thinkEarlyAbort: true,
+    gateThinkMaxBytes: 32768,
+    gateThinkMaxMs: 8000,
     // 被请求级过滤拦过之后：把旧的工具交换与长文本压掉再发（只动旧的几轮）
     ctxSlim: true,
     ctxSlimKeepTurns: 8,
@@ -111,6 +114,7 @@ export function loadConfig() {
   cfg.binaryPath = cfg.hostRoot ? join(cfg.hostRoot, cfg.host.binary) : null
   cfg.asarPath = cfg.hostRoot ? join(cfg.hostRoot, cfg.host.asar) : null
   cfg.asarOrigPath = cfg.asarPath ? cfg.asarPath + '.armor-orig' : null
+  cfg.hostVersion = hostVersion(cfg.hostRoot)
   return cfg
 }
 

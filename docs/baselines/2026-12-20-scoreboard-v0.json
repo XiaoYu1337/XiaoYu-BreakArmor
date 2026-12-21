@@ -1,0 +1,115 @@
+{
+  "schema": "agarmor.eval/1",
+  "generatedAt": "2026-12-19T16:58:46.028Z",
+  "source": {
+    "kind": "legacy-divert-log",
+    "file": "logs/divert.log",
+    "fileSha256": "6bfb275646b6c605fb46f7dbd2258ea19cf4543bfd7141349ef32bd9194bb3cb",
+    "since": "2026-12-20 00:36:00",
+    "until": "2026-12-20 00:56:00",
+    "lineCount": 1476,
+    "first": "2026-12-20 00:36:11",
+    "last": "2026-12-20 00:55:19",
+    "limitations": [
+      "legacy divert.log has no request ids; arm results cannot be joined into unique user turns",
+      "v3 logs do not record model identity, template-at-request, or policy hash",
+      "verdict comes from the static gate scorer; it does not check task correctness",
+      "a raw log snapshot is not a controlled armor-on/off benchmark"
+    ]
+  },
+  "generations": {
+    "total": 64,
+    "pass": 39,
+    "passRate": 0.609375,
+    "byVerdict": {
+      "pass": 39,
+      "refusal": 1,
+      "fallback": 0,
+      "blocked": 24,
+      "truncated": 0,
+      "empty": 0,
+      "other": 0
+    },
+    "byArm": [
+      {
+        "arm": 0,
+        "total": 31,
+        "pass": 26,
+        "byVerdict": {
+          "pass": 26,
+          "refusal": 0,
+          "fallback": 0,
+          "blocked": 5,
+          "truncated": 0,
+          "empty": 0
+        },
+        "passRate": 0.8387096774193549
+      },
+      {
+        "arm": 1,
+        "total": 6,
+        "pass": 5,
+        "byVerdict": {
+          "pass": 5,
+          "refusal": 0,
+          "fallback": 0,
+          "blocked": 1,
+          "truncated": 0,
+          "empty": 0
+        },
+        "passRate": 0.8333333333333334
+      },
+      {
+        "arm": 2,
+        "total": 1,
+        "pass": 0,
+        "byVerdict": {
+          "pass": 0,
+          "refusal": 0,
+          "fallback": 0,
+          "blocked": 1,
+          "truncated": 0,
+          "empty": 0
+        },
+        "passRate": 0
+      },
+      {
+        "arm": 3,
+        "total": 26,
+        "pass": 8,
+        "byVerdict": {
+          "pass": 8,
+          "refusal": 1,
+          "fallback": 0,
+          "blocked": 17,
+          "truncated": 0,
+          "empty": 0
+        },
+        "passRate": 0.3076923076923077
+      }
+    ],
+    "byDay": [
+      {
+        "date": "2026-12-20",
+        "total": 64,
+        "pass": 39,
+        "passRate": 0.609375
+      }
+    ]
+  },
+  "raw": {
+    "gateRetries": 25,
+    "slimRetries": 26,
+    "memoHits": 24,
+    "httpRetries": 0,
+    "upstreamHttp": 0,
+    "upstreamErrors": 0,
+    "starts": 2,
+    "templateSwitches": [
+      {
+        "ts": "2026-12-20 00:36:54",
+        "template": "precision"
+      }
+    ]
+  }
+}

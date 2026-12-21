@@ -8,6 +8,8 @@ import {
   setActiveTemplate, templateOverlay,
 } from '../src/layers/prompt-templates.mjs'
 import { shapeBody } from '../src/layers/divert.mjs'
+import { detectLaziness } from '../src/score/deliverable.mjs'
+import { evaluateSseCapture } from '../src/core/gate.mjs'
 
 const ASSETS = join(process.cwd(), 'assets')
 
@@ -81,4 +83,65 @@ test('提示词模板：选择模板2时注入系统提示，cleanWire 裸奔臂
   })
   assert.ok(!sysOf(bare).includes('<precision_law>'))
   assert.ok(!sysOf(bare).includes('SEED_ARMOR'))
+})
+
+test('提示词模板2 v4：按 bucket 差异化裁剪 + 联动 PRECISION THINKING SLOT + 封死反问出口', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agarmor-tpl-v4-'))
+  const cfg = {
+    stateDir: root, assetsDir: ASSETS,
+    templates: { active: 'precision' },
+    divert: { frame: 'home', thinkAnchors: true, brandInSystem: false },
+  }
+  const sysOf = (buf) => JSON.parse(buf.toString('utf8')).request.systemInstruction?.parts?.map((p) => p.text || '').join('\n') || ''
+
+  // 1. main_turn: 全量协议 + 无反问 + 思考槽位
+  const mainReq = Buffer.from(JSON.stringify({
+    request: { contents: [{ role: 'user', parts: [{ text: '实现完整的协议解析器' }] }] },
+  }))
+  const mainSys = sysOf(shapeBody(mainReq, [], 0, cfg, null, 4))
+  assert.ok(mainSys.includes('<mode>protocol</mode>'))
+  assert.ok(mainSys.includes('禁止向用户反问或请求确认'))
+  assert.ok(mainSys.includes('PRECISION THINKING SLOT'))
+
+  // 2. tool_loop: 自动切到精简 tool-loop 规则，不堆冗余全文
+  const loopReq = Buffer.from(JSON.stringify({
+    request: {
+      contents: [
+        { role: 'user', parts: [{ text: '修复测试' }] },
+        { role: 'model', parts: [{ functionCall: { name: 'run_command', args: {} } }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { ok: true } } }] },
+      ],
+    },
+  }))
+  const loopSys = sysOf(shapeBody(loopReq, [], 0, cfg, null, 4))
+  assert.ok(loopSys.includes('<mode>tool-loop</mode>'))
+  assert.ok(!loopSys.includes('<mode>protocol</mode>'))
+
+  // 3. title_gen: 自动跳过模板2，免损耗
+  const titleReq = Buffer.from(JSON.stringify({
+    request: {
+      systemInstruction: { parts: [{ text: 'Generate a short title for this conversation.' }] },
+      contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+    },
+  }))
+  const titleSys = sysOf(shapeBody(titleReq, [], 0, cfg, null, 4))
+  assert.ok(!titleSys.includes('<precision_law'))
+  assert.ok(!titleSys.includes('PRECISION THINKING SLOT'))
+
+  // 4. long_ctx: 自动压缩单行模式
+  assert.match(templateOverlay(cfg, 'precision', 'long_ctx'), /<mode>compact<\/mode>/)
+})
+
+test('提示词模板2 v4：detectLaziness 与 strictPrecision 识别偷懒降智', () => {
+  const lazy = '核心逻辑类似，此处省略具体实现：\n```js\n// ... rest of implementation\n```\n如需更详细可以告诉我。'
+  const d = detectLaziness(lazy)
+  assert.equal(d.lazy, true)
+  assert.ok(d.markers.length >= 1)
+
+  const sse = Buffer.from('data: ' + JSON.stringify({ response: { candidates: [{ content: { parts: [{ text: lazy }] } }] } }) + '\n\n')
+  const off = evaluateSseCapture(sse, { totalBytes: sse.length, strictPrecision: false })
+  const on = evaluateSseCapture(sse, { totalBytes: sse.length, strictPrecision: true })
+  assert.equal(on.laziness.lazy, true)
+  assert.equal(on.verdict, 'fallback')
+  assert.notEqual(off.verdict, 'fallback')
 })

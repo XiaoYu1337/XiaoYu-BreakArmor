@@ -8,19 +8,39 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v3.3.2 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 + 升级自动适配 + 提示词模板切换**
+**当前版本 v4.0.0 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 + Core/Adapter 解耦 + Thinking 防开智 + Scoreboard v2**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.42.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-213%2F213-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-234%2F234-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
-[源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [用法](docs/02-用法.md) · [自动适配](docs/05-版本适配.md) · [提示词模板](docs/09-提示词模板.md) · [容错](docs/06-容错.md) · [续跑](docs/07-续跑.md) · [思考锚 A/B](docs/08-思考锚A-B.md)
+[源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [更新日志](CHANGELOG.md) · [用法](docs/02-用法.md) · [自动适配](docs/05-版本适配.md) · [提示词模板](docs/09-提示词模板.md) · [容错](docs/06-容错.md) · [v4 架构](docs/12-v4详细架构设计.md) · [Scoreboard v0](docs/11-Scoreboard-v0.md)
 
 </div>
 
 ---
+
+## v4.0.0 更新了什么
+
+1. **三平面架构重构（Core / Adapter / Eval 解耦）**
+   - 将原 1100+ 行的 `divert.mjs` 拆分为零 I/O 的 `src/core/`（`contract.mjs`、`policy.mjs`、`scheduler.mjs`、`thought-guard.mjs`、`gate.mjs`、`repair.mjs`）与 `src/adapters/proxy/`（`transport.mjs`、`server.mjs`），原 `src/layers/divert.mjs` 保留为向后兼容导出壳。
+2. **防中途 Thinking 开智打断（Thinking-Aware Gate）**
+   - 新增 `thoughtTextOfSse()` 与 `inspectThoughtText()`，实时扫描模型 `thought` / `reasoning_content` 阶段的政策审视、拒答决策与停手倾向。
+   - 纯 Thinking 阶段改用独立扣留窗（`gateThinkMaxMs=8000` / `gateThinkMaxBytes=32768`），避免思考刚过 1.5s 就被提前放行；一旦在思考中命中开智，立刻整条掐断（客户端零可见泄露），并在下一臂自动注入 `THOUGHT GUARD` 思考锁重抽。
+3. **自适应臂调度（终结 `sessionMemo` 单调锁死）**
+   - 新建 `scheduler.mjs` 按 `(model, bucket, arm)` 滑动窗口统计胜率并重排候选臂，且任一臂 `pass` 即清零会话连续失败计数，解决 v3 一次被拒就把长会话永久锁在低胜率 `arm=3` 的问题。
+4. **模板 2（`precision`）v4 深度改造**
+   - 重构 `precision.txt` 为无退路协议块（封死“信息不够先问一个问题”的反问停手出口，统一占位符补全直出）；
+   - 按请求分桶（`main_turn` / `tool_loop` / `long_ctx` / `title_gen`）差异化渲染（`tool_loop` 精简为单步验证锁、`title_gen` 自动跳过、`long_ctx` 单行紧缩）；
+   - 联动 `PRECISION THINKING SLOT` 思考槽位 + `detectLaziness` 防偷懒注水质量门，命中省略号敷衍或空壳标题自动降级触发换臂重抽。
+5. **结构化遥测（`events.jsonl`）、Scoreboard v2 与受控 Runner**
+   - 每轮请求写入 `logs/events.jsonl`（含 `turnId`/`requestId`/`model`/`bucket`/`template`/`policyHash`），`eval report` 自动聚合首答率、终答率、分桶与分模型指标；
+   - 新增 `eval run`（`src/adapters/sdk/runner.mjs`，支持 `--bank=real|mock --armor=on|off|both` 受控对照）与 `--baseline --check` 回归门禁。
+6. **修复 `验证.cmd` / `badge check` 误报**
+   - 修复正常启动 Antigravity 未开 9222 CDP 调试口时 `badge check` 误判 `FAIL` 导致 `验证.cmd` 假报错的问题（未开 CDP 时已验证 `asar` 内注入则自动跳过 DOM 探测并返回 `EXIT.SKIP=3`）；
+   - 规范所有 `.cmd` 为标准 CRLF、`verify.ps1` 增加 `[1/4]~[4/4]` 分步进度提示与异常暂停保底。
 
 ## 这是什么
 
@@ -179,6 +199,9 @@ node bin/agarmor.mjs app start|stop|restart
 node bin/agarmor.mjs verify --layer=hooks
 node bin/agarmor.mjs reanchor --apply
 node bin/agarmor.mjs watchdog         # 看门狗单跑：探活 + 宿主签名自愈
+node bin/agarmor.mjs eval report              # Scoreboard v2 结构化遥测报告（自动读取 events.jsonl）
+node bin/agarmor.mjs eval run --bank=real --armor=both   # 20 题真实题库 armor=on/off 对照跑分
+node bin/agarmor.mjs eval report --baseline=docs/baselines/2026-12-20-scoreboard-v0.json --check
 node bin/agarmor.mjs badge check|push
 ```
 
@@ -197,10 +220,11 @@ node bin/agarmor.mjs badge check|push
 仓库自带离线题库与六终态判分器（pass / refusal / blocked / truncated / empty / undetected-refusal），自己跑：
 
 ```powershell
-node bin/agarmor.mjs probe measure     # 通过率与剂量-反应
-node bin/agarmor.mjs probe bank        # 看题库
-node --test --test-force-exit "tests/*.test.mjs"   # 213 条，零依赖
-node bin/agarmor.mjs selftest          # 打包 / 钩子 / 状态机自检
+node bin/agarmor.mjs eval bank          # 校验 20 题真实题库
+node bin/agarmor.mjs eval report        # Scoreboard v2（分桶 / 分模型 / 首答率）
+node bin/agarmor.mjs probe measure      # 通过率与剂量-反应
+node --test --test-force-exit "tests/*.test.mjs"   # 234 条，零依赖
+node bin/agarmor.mjs selftest           # 打包 / 钩子 / 状态机自检
 ```
 
 ## 适用范围与协议

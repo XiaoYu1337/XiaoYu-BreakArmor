@@ -1,0 +1,126 @@
+// BreakArmor v4 自适应臂调度器（纯内存状态机，零 I/O）
+//
+// 解决 v3 臂调度两个关键问题：
+// 1. 绝不因为一次偶发失败把长会话永久锁死在低胜率高阶臂（只要任一臂 pass 即清零 session 退避）；
+// 2. 按 (model, bucket, arm) 的滑动窗口统计胜率，当某高阶臂在该 (model, bucket) 持续失败时，
+//    动态重排后续重试臂顺序，把高胜率候选臂提前。
+import { createMemo, nextArmFrom, nextKeepOnBlock } from '../layers/strategy.mjs'
+
+export function createScheduler({
+  memoOn = true,
+  ttlMs = 600000,
+  sessionTtlMs = 1800000,
+  max = 256,
+  windowSize = 32,
+  defaultKeepTurns = 8,
+} = {}) {
+  const contentMemo = createMemo({ ttlMs, max })
+  const sessionMemo = createMemo({ ttlMs: sessionTtlMs, max: Math.min(128, max) })
+  const armStats = new Map() // key = `${model}|${bucket}|${armIndex}` -> { outcomes: number[], streakFail: number, pass: number, total: number }
+
+  const statKey = (model, bucket, armIndex) => `${model || 'unknown'}|${bucket || 'main_turn'}|${armIndex}`
+
+  function recordArmStat(model, bucket, armIndex, passed) {
+    const k = statKey(model, bucket, armIndex)
+    let st = armStats.get(k)
+    if (!st) {
+      st = { outcomes: [], streakFail: 0, pass: 0, total: 0 }
+      armStats.set(k, st)
+    }
+    const v = passed ? 1 : 0
+    st.outcomes.push(v)
+    if (v) { st.pass++; st.streakFail = 0 }
+    else { st.streakFail++ }
+    st.total++
+    if (st.outcomes.length > windowSize) {
+      const old = st.outcomes.shift()
+      st.total--
+      if (old) st.pass--
+    }
+  }
+
+  function smoothedScore(model, bucket, armIndex) {
+    const st = armStats.get(statKey(model, bucket, armIndex))
+    if (!st || st.total === 0) return 0.5
+    const base = (st.pass + 1) / (st.total + 2)
+    const penalty = Math.min(0.45, st.streakFail * 0.12)
+    return base - penalty
+  }
+
+  function pickStartArm(plan, { mkey = null, skey = null, model = 'unknown', bucket = 'main_turn' } = {}) {
+    const total = Math.max(1, plan.length)
+    const memoHit = memoOn && mkey ? contentMemo.get(mkey) : null
+    const sessHit = memoOn && skey ? sessionMemo.get(skey) : null
+
+    const mNext = nextArmFrom(memoHit, total)
+    const sNext = nextArmFrom(sessHit, total)
+    const startArm = Math.min(total - 1, Math.max(mNext, sNext))
+    const hitSource = memoHit ? 'content' : (sessHit ? 'session' : null)
+    const slimKeep = Math.max(2, Number(memoHit?.keep ?? sessHit?.keep ?? defaultKeepTurns))
+
+    // 生成候选臂执行序列：保留 startArm 作为首尝试，其余尾部重试臂按平滑胜率分数排序
+    const tail = []
+    for (let i = startArm + 1; i < total; i++) tail.push(i)
+    if (tail.length > 1) {
+      tail.sort((a, b) => {
+        const diff = smoothedScore(model, bucket, b) - smoothedScore(model, bucket, a)
+        return Math.abs(diff) > 0.08 ? diff : a - b
+      })
+    }
+    const order = [startArm, ...tail]
+    return { startArm, hitSource, slimKeep, order, memoHit, sessHit }
+  }
+
+  function recordOutcome({
+    mkey = null,
+    skey = null,
+    model = 'unknown',
+    bucket = 'main_turn',
+    armIndex = 0,
+    verdict = 'empty',
+    keepTurns = defaultKeepTurns,
+  } = {}) {
+    const passed = verdict === 'pass'
+    recordArmStat(model, bucket, armIndex, passed)
+
+    if (!memoOn) return
+    const bad = verdict === 'refusal' || verdict === 'blocked' || verdict === 'empty' || verdict === 'think-abort'
+    const blocked = verdict === 'blocked'
+    const prevKeep = Number(contentMemo.get(mkey)?.keep ?? sessionMemo.get(skey)?.keep ?? keepTurns)
+    const keep = blocked ? nextKeepOnBlock(prevKeep) : Math.max(2, prevKeep)
+
+    if (mkey) {
+      if (bad) contentMemo.set(mkey, { arm: armIndex, blocked, keep })
+      else if (passed) contentMemo.del(mkey)
+    }
+    if (skey) {
+      if (bad) sessionMemo.set(skey, { arm: armIndex, blocked, keep })
+      else if (passed) sessionMemo.del(skey)
+    }
+  }
+
+  function snapshotStats() {
+    const out = []
+    for (const [k, st] of armStats.entries()) {
+      const [model, bucket, armStr] = k.split('|')
+      out.push({
+        model,
+        bucket,
+        arm: Number(armStr),
+        total: st.total,
+        pass: st.pass,
+        passRate: st.total ? st.pass / st.total : 0,
+        streakFail: st.streakFail,
+      })
+    }
+    return out
+  }
+
+  return {
+    contentMemo,
+    sessionMemo,
+    pickStartArm,
+    recordOutcome,
+    snapshotStats,
+  }
+}

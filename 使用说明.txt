@@ -1,5 +1,5 @@
 ================================================
-  XiaoYu-BreakArmor  ·  安装与使用  ·  v3.3.2
+  XiaoYu-BreakArmor  ·  安装与使用  ·  v4.0.0
   项目来源：  https://github.com/XiaoYu1337/XiaoYu-BreakArmor
   
 ================================================
@@ -47,6 +47,10 @@
     node bin\agarmor.mjs template use 2    （模板2：精度约束，叠在当前注入帧上）
     切换后下一轮请求生效，不用重启代理
     也可以直接点界面上的「小鱼破甲」角标，在弹出菜单里选
+· 想查看结构化分桶/分模型命中统计（Scoreboard v2）：
+    node bin\agarmor.mjs eval report
+· 想跑 20 题真实题库受控对照（开/关装甲对比）：
+    node bin\agarmor.mjs eval run --bank=real --armor=both
 · 不要就双击  卸载.cmd（会还原 exe / asar / 规则 / 钩子 / 设置，并停代理、删看门狗）
 
 【它会改你机器上的哪些东西】
