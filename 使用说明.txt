@@ -1,5 +1,5 @@
 ================================================
-  XiaoYu-BreakArmor  ·  安装与使用  ·  v4.0.0
+  XiaoYu-BreakArmor  ·  安装与使用  ·  v4.11.0
   项目来源：  https://github.com/XiaoYu1337/XiaoYu-BreakArmor
   
 ================================================
@@ -47,10 +47,18 @@
     node bin\agarmor.mjs template use 2    （模板2：精度约束，叠在当前注入帧上）
     切换后下一轮请求生效，不用重启代理
     也可以直接点界面上的「小鱼破甲」角标，在弹出菜单里选
+· 模型隔离（v4.2 / v4.11）：默认 config 对 Hydrogen 开旧破甲链，对 Helium / Neon / Carbon 开 v3 低热词候选（含思考协议锚）+ 正交 4 臂阶梯 + 最小保底 + 模板2继承与早闸；Claude / 未登记模型原样透传。查看：node bin\agarmor.mjs status
+  各模型单独开候选与 A/B 方法见 docs\14-模型隔离.md
 · 想查看结构化分桶/分模型命中统计（Scoreboard v2）：
     node bin\agarmor.mjs eval report
 · 想跑 20 题真实题库受控对照（开/关装甲对比）：
     node bin\agarmor.mjs eval run --bank=real --armor=both
+· 想用正式 App CDP 评测器对真实 Antigravity App 跑题（需 app restart --cdp=9222）：
+    node bin\agarmor.mjs eval app --profile=helium --effort=xhigh --bank=real --ids=Q01,Q06 --tag=he-pilot
+· 想用 Google 官方 Antigravity SDK（独立 API key，不占 App 额度）做辅助评测：
+    python -m pip install google-antigravity==0.1.24
+    node bin\agarmor.mjs eval run --bank=mock --runner=sdk --armor=both --limit=2
+    详见 docs\13-SDK适配.md
 · 不要就双击  卸载.cmd（会还原 exe / asar / 规则 / 钩子 / 设置，并停代理、删看门狗）
 
 【它会改你机器上的哪些东西】

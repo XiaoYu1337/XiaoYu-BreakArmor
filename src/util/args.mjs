@@ -5,8 +5,10 @@ export const FLAGS = new Set([
 ])
 export const OPTS = new Set([
   'layer', 'workspaces', 'attempts', 'target', 'gate-mode', 'accept', 'accept-all',
-  'dir', 'out', 'host', 'patches', 'limit', 'mode', 'port', 'id', 'cdp',
-  'from', 'since', 'until', 'bucket', 'model', 'template', 'bank', 'runner', 'armor', 'baseline', 'max-drop',
+  'dir', 'out', 'host', 'patches', 'limit', 'mode', 'port', 'id', 'ids', 'cdp',
+  'from', 'since', 'until', 'bucket', 'model', 'profile', 'effort', 'tag', 'timeout', 'timeout-ms', 'suffix', 'poll-ms',
+  'template', 'bank', 'runner', 'armor', 'baseline', 'max-drop', 'sdk-python', 'experiment', 'candidate',
+  'min-n', 'min-delta', 'alpha', 'max-attempt-delta',
 ])
 
 export class ArgError extends Error {}
@@ -59,7 +61,7 @@ export const USAGE = `agarmor <command> [options]
   rules    <audit|disarm>               规则注入位
   armor    <status|edit|reset>          装甲正文覆盖位
   probe    <bank|measure|alive> [--gate-mode=observe|enforce]
-  eval     <report|bank|run> [--from=] [--bucket=] [--baseline=] [--check] [--json]
+  eval     <report|bank|run|experiment|history|app> [--from=] [--bucket=] [--baseline=] [--check] [--json]
   selftest                              打包 / 钩子 / 状态机自检
 
 退出码：0 正常 · 1 需处理 · 2 致命 · 3 跳过`

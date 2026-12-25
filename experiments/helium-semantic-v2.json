@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-semantic-v2",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-semantic-v2",
+  "promptFile": "models/helium/semantic-neutral-v2.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "Hypothesis: sentence-level neutral engineering framing with unchanged identifiers and acceptance checks. Single variable: prompt only."
+}

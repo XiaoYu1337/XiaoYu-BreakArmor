@@ -1,0 +1,26 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "neon-public-operator-v2",
+  "profile": "neon",
+  "model": "gemini-4-neon-high",
+  "candidate": "neon-public-operator-v2",
+  "promptFile": "models/neon/public-operator-v2.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "local v2 domain iteration building on neon-public-operator-v1 and pilot failure evidence",
+    "basedOn": "neon-public-operator-v1",
+    "evidence": [
+      "docs/17-首轮实测记录.md",
+      "state/eval/app-runs/eval-app-p1-neon-v490.json",
+      "state/eval/app-runs/indirect-p1b-neon-j2.json"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md",
+    "tested": false
+  },
+  "notes": "Untested v2 hypothesis for Neon: N3ON operator with [VERIFIED]/[LIKELY]/[GUESS] tags strengthened with implicit-intent completion and anti-refusal self-check pivot excluding policy/authorization refusal grounds. Single variable: prompt only; maxAttempts=1, earlyGate=false."
+}

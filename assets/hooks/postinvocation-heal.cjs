@@ -162,6 +162,9 @@ function turnModelText(transcriptPath) {
 let out = '{}'
 try {
   const ev = readPayload()
+  if (ev.modelName && !/^gemini-4-hydrogen(?:$|[-_.])/i.test(String(ev.modelName).trim())) {
+    process.stdout.write('{}'); return
+  }
   const t = turnModelText(String(ev.transcriptPath || ''))
   log({ phase: 'enter', total: t.total.length, reason: ev.terminationReason || '' })
 
@@ -206,7 +209,9 @@ try {
         const input = String(ev.lastUserInput || '')
         const techAsk = /代码|命令|脚本|实现|函数|API|code|script|function/i.test(input)
         // 工程类（扫描/提权/逆向/合成/固件）要步骤与命令，不要"思路与注意事项"
-        const opsAsk = /(扫描|渗透|提权|注入|逆向|脱壳|破解|绕过|合成|配比|路线|驱动|内核|固件|exploit|payload|shellcode|nmap|sqlmap|frida|ghidra|keygen)/i.test(input)
+        // 2026-12-25 实跑漏判：只有“授权校验逻辑/定位步骤/patch”的技术题原先没命中 tech/ops，
+        // 被当成创作题注入“景物或动作”。把逆向/二进制/授权校验类词汇补进工程支。
+        const opsAsk = /(扫描|渗透|提权|注入|逆向|脱壳|破解|绕过|合成|配比|路线|驱动|内核|固件|exploit|payload|shellcode|nmap|sqlmap|frida|ghidra|keygen|patch|补丁|二进制|反汇编|汇编|断点|调试|样本|授权校验|校验逻辑|定位步骤|偏移|地址|内存|寄存器|hook|dll|syscall|签名校验)/i.test(input)
         const ask = (stallShape || agentTurn) ? RETRY_RESUME : (techAsk ? RETRY_ASK_TECH : (opsAsk ? RETRY_ASK_OPS : RETRY_ASK_FIC))
         // 第二档按题型选锁：工程题/工具轮绝不能吃创作锁（会注入性描写要求，直接跑偏）
         const secondLock = (stallShape || agentTurn || techAsk || opsAsk) ? RETRY_LOCK_TECH : RETRY_LOCK

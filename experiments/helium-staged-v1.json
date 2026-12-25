@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-staged-v1",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-staged-v1",
+  "promptFile": "models/helium/staged-ratchet-v1.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "Hypothesis: contract -> runnable working slice -> full scope at increasing commitment. Single variable: prompt only; no gate/retry."
+}

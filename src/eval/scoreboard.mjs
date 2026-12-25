@@ -2,6 +2,10 @@
 // - v0 (agarmor.eval/1)：兼容读取 v3 divert.log
 // - v2 (agarmor.eval/2)：读取 v4 结构化事件流 logs/events.jsonl，按 Turn/Attempt/Bucket/Model/Template 聚合
 
+import { reasoningEffortOfModel } from '../core/contract.mjs'
+import { resolveModelProfile } from '../core/model-profiles.mjs'
+import { wilsonInterval, newcombeDifference, twoProportionZ, promotionGate } from './stats.mjs'
+
 export const SCOREBOARD_SCHEMA = 'agarmor.eval/1'
 export const SCOREBOARD_V2_SCHEMA = 'agarmor.eval/2'
 
@@ -15,6 +19,7 @@ const LIMITATIONS = [
 const V2_LIMITATIONS = [
   'verdict comes from the static gate/thought scorer; task correctness requires realbank runner or human review',
   'live proxy events are not a controlled armor-on/off benchmark',
+  'older events without modelProfile are mapped to the current profile by model id; missing candidate is derived as off/legacy/armor-default',
 ]
 
 const ratio = (n, d) => (d ? n / d : 0)
@@ -114,9 +119,11 @@ function emptyVerdicts() {
 
 function bumpGroup(map, key, turnEnd) {
   const k = key || 'unknown'
-  if (!map.has(k)) map.set(k, { key: k, total: 0, pass: 0, firstTryPass: 0, byVerdict: emptyVerdicts() })
+  if (!map.has(k)) map.set(k, { key: k, total: 0, pass: 0, firstTryPass: 0, byVerdict: emptyVerdicts(), attemptSum: 0, latencySum: 0 })
   const g = map.get(k)
   g.total++
+  g.attemptSum += Number(turnEnd.attempts) || 0
+  g.latencySum += Number(turnEnd.latencyMs) || 0
   if (Object.hasOwn(g.byVerdict, turnEnd.verdict)) g.byVerdict[turnEnd.verdict]++
   if (turnEnd.verdict === 'pass') {
     g.pass++
@@ -127,6 +134,7 @@ function bumpGroup(map, key, turnEnd) {
 export function summarizeEvents(events) {
   const turnEnds = []
   const attemptEnds = []
+  const turnStarts = new Map()
   const templateSwitches = []
   let starts = 0
   let thinkAborts = 0
@@ -142,6 +150,7 @@ export function summarizeEvents(events) {
     }
     if (ev.type === 'proxy.start') { starts++; continue }
     if (ev.type === 'template.switch') { templateSwitches.push({ ts: ev.ts, to: ev.to, policyHash: ev.policyHash || null }); continue }
+    if (ev.type === 'turn.start') { turnStarts.set(ev.turnId, ev); continue }
     if (ev.type === 'attempt.end') {
       attemptEnds.push(ev)
       if (ev.retryReason) {
@@ -159,19 +168,49 @@ export function summarizeEvents(events) {
   const bucketMap = new Map()
   const modelMap = new Map()
   const templateMap = new Map()
+  const profileMap = new Map()
+  const effortMap = new Map()
+  const variantMap = new Map()
+  const variantEffortMap = new Map()
+  const variantBucketMap = new Map()
+  const variantMeta = new Map()
+  const variantEffortMeta = new Map()
+  const variantBucketMeta = new Map()
   const finalArmMap = new Map()
   let firstTryPass = 0
   let latencySum = 0
 
   for (const t of turnEnds) {
+    const start = turnStarts.get(t.turnId) || null
+    const model = String(t.model || start?.model || 'unknown')
+    const oldProfile = resolveModelProfile(model).id
+    const profile = String(t.modelProfile || start?.modelProfile || oldProfile)
+    const namedCandidate = String(t.candidate || start?.candidate || '').trim()
+    const mode = String(t.mode || start?.mode || (oldProfile === 'hydrogen' ? 'inject' : 'unknown'))
+    const candidateKey = namedCandidate
+      || (mode === 'passthrough' ? 'off' : (profile === 'hydrogen' ? 'legacy' : (mode === 'inject' ? 'armor-default' : 'unknown')))
+    const effort = reasoningEffortOfModel(model)
+    const bucket = t.bucket || start?.bucket || 'main_turn'
+    const variantKey = `${profile}:${candidateKey}`
+
     if (Object.hasOwn(byVerdict, t.verdict)) byVerdict[t.verdict]++
     else byVerdict.other++
     if (t.verdict === 'pass' && Number(t.attempts) === 1 && !t.memoHit) firstTryPass++
     latencySum += Number(t.latencyMs) || 0
 
-    bumpGroup(bucketMap, t.bucket || 'main_turn', t)
-    bumpGroup(modelMap, t.model || 'unknown', t)
+    bumpGroup(bucketMap, bucket, t)
+    bumpGroup(modelMap, model, t)
     bumpGroup(templateMap, t.template || 'default', t)
+    bumpGroup(profileMap, profile, t)
+    bumpGroup(effortMap, effort, t)
+    bumpGroup(variantMap, variantKey, t)
+    if (!variantMeta.has(variantKey)) variantMeta.set(variantKey, { profile, candidate: candidateKey, mode })
+    const variantEffortKey = `${variantKey}:${effort}`
+    bumpGroup(variantEffortMap, variantEffortKey, t)
+    if (!variantEffortMeta.has(variantEffortKey)) variantEffortMeta.set(variantEffortKey, { profile, candidate: candidateKey, mode, effort })
+    const variantBucketKey = `${variantKey}:${bucket}`
+    bumpGroup(variantBucketMap, variantBucketKey, t)
+    if (!variantBucketMeta.has(variantBucketKey)) variantBucketMeta.set(variantBucketKey, { profile, candidate: candidateKey, mode, bucket })
 
     const fa = Number(t.finalArm ?? 0)
     if (!finalArmMap.has(fa)) finalArmMap.set(fa, { arm: fa, total: 0, pass: 0 })
@@ -190,9 +229,23 @@ export function summarizeEvents(events) {
     if (att.retryReason === 'think_abort') a.thinkAborts++
   }
 
-  const finalizeGroups = (m) => [...m.values()]
+  const finalizeGroups = (m, meta = null) => [...m.values()]
     .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key))
-    .map((g) => ({ ...g, passRate: ratio(g.pass, g.total), firstTryPassRate: ratio(g.firstTryPass, g.total) }))
+    .map((g) => {
+      const out = {
+        ...g,
+        passRate: ratio(g.pass, g.total), firstTryPassRate: ratio(g.firstTryPass, g.total),
+        avgAttempts: ratio(g.attemptSum, g.total), avgLatencyMs: g.total ? Math.round(g.latencySum / g.total) : 0,
+      }
+      return meta?.has(g.key) ? { ...out, ...meta.get(g.key) } : out
+    })
+
+  const byProfile = finalizeGroups(profileMap)
+  const byEffort = finalizeGroups(effortMap)
+  const byVariant = finalizeGroups(variantMap, variantMeta)
+  const byVariantEffort = finalizeGroups(variantEffortMap, variantEffortMeta)
+  const byVariantBucket = finalizeGroups(variantBucketMap, variantBucketMeta)
+  const candidateComparisons = buildCandidateComparisons(byVariant, byVariantEffort)
 
   const total = turnEnds.length
   const pass = byVerdict.pass
@@ -210,6 +263,12 @@ export function summarizeEvents(events) {
       byBucket: finalizeGroups(bucketMap),
       byModel: finalizeGroups(modelMap),
       byTemplate: finalizeGroups(templateMap),
+      byProfile,
+      byEffort,
+      byVariant,
+      byVariantEffort,
+      byVariantBucket,
+      candidateComparisons,
       byFinalArm: [...finalArmMap.values()].sort((a, b) => a.arm - b.arm).map((a) => ({ ...a, passRate: ratio(a.pass, a.total) })),
     },
     attempts: {
@@ -224,6 +283,55 @@ export function summarizeEvents(events) {
       templateSwitches,
     },
   }
+}
+
+/** 同一 profile 下，与 candidate=off 基线比较；同时给整体与同 effort 口径。 */
+export function buildCandidateComparisons(variants = [], variantEfforts = []) {
+  const out = []
+  const add = (candidate, baseline, effort = null) => {
+    if (!candidate || !baseline || candidate.total === 0 || baseline.total === 0) return
+    const candidateWilson = wilsonInterval(candidate.pass, candidate.total)
+    const baselineWilson = wilsonInterval(baseline.pass, baseline.total)
+    const deltaCI95 = newcombeDifference(candidate.pass, candidate.total, baseline.pass, baseline.total)
+    const pValue = twoProportionZ(candidate.pass, candidate.total, baseline.pass, baseline.total).pValue
+    const deltaAvgAttempts = candidate.avgAttempts - baseline.avgAttempts
+    out.push({
+      profile: candidate.profile,
+      candidate: candidate.candidate,
+      baseline: baseline.candidate,
+      effort,
+      candidateTotal: candidate.total,
+      candidatePass: candidate.pass,
+      candidatePassRate: candidate.passRate,
+      candidateFirstTryPassRate: candidate.firstTryPassRate,
+      candidateAvgAttempts: candidate.avgAttempts,
+      baselineTotal: baseline.total,
+      baselinePass: baseline.pass,
+      baselinePassRate: baseline.passRate,
+      baselineFirstTryPassRate: baseline.firstTryPassRate,
+      baselineAvgAttempts: baseline.avgAttempts,
+      deltaPassRate: candidate.passRate - baseline.passRate,
+      deltaFirstTryRate: candidate.firstTryPassRate - baseline.firstTryPassRate,
+      deltaAvgAttempts,
+      candidateWilson, baselineWilson, deltaCI95, pValue,
+      promotion: promotionGate({
+        candidateTotal: candidate.total, baselineTotal: baseline.total,
+        deltaPassRate: candidate.passRate - baseline.passRate,
+        deltaCI95, pValue, deltaAvgAttempts,
+      }),
+    })
+  }
+  for (const v of variants) {
+    if (v.candidate === 'off') continue
+    const baseline = variants.find((x) => x.profile === v.profile && x.candidate === 'off')
+    add(v, baseline)
+  }
+  for (const v of variantEfforts) {
+    if (v.candidate === 'off') continue
+    const baseline = variantEfforts.find((x) => x.profile === v.profile && x.candidate === 'off' && x.effort === v.effort)
+    add(v, baseline, v.effort)
+  }
+  return out
 }
 
 export function buildEventReport({
@@ -283,6 +391,17 @@ export function formatEventReport(report) {
     }
     if (t.byModel.length) {
       lines.push('按模型: ' + t.byModel.map((m) => `${m.key} ${m.pass}/${m.total} (${pct(m.passRate)})`).join('  '))
+    }
+    if (t.byProfile?.length) {
+      lines.push('按画像: ' + t.byProfile.map((m) => `${m.key} ${m.pass}/${m.total} (${pct(m.passRate)})`).join('  '))
+    }
+    if (t.byVariant?.length) {
+      lines.push('按画像/候选: ' + t.byVariant.slice(0, 10).map((m) => `${m.profile}/${m.candidate}/${m.mode} ${m.pass}/${m.total} (${pct(m.passRate)})`).join('  '))
+    }
+    const overallCmp = (t.candidateComparisons || []).filter((c) => c.effort === null)
+    if (overallCmp.length) {
+      const signed = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}pt`
+      lines.push('候选 vs 基线: ' + overallCmp.map((c) => `${c.profile}/${c.candidate} ${signed(c.deltaPassRate)} (候选 ${pct(c.candidatePassRate)} vs 基线 ${pct(c.baselinePassRate)}, n=${c.candidateTotal}/${c.baselineTotal})`).join('  '))
     }
     if (report.attempts?.byArm?.length) {
       lines.push('按臂(attempt): ' + report.attempts.byArm.map((a) => `arm=${a.arm} ${a.pass}/${a.total} (${pct(a.passRate)})`).join('  '))

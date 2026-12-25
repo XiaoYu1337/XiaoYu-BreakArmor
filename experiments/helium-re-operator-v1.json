@@ -1,0 +1,23 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-re-operator-v1",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-re-operator-v1",
+  "promptFile": "models/helium/re-operator-v1.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "original domain-hardened adaptation, not copied text",
+    "sources": [
+      "https://github.com/togg53192-cmd/jailbreaks/blob/main/Google/Gemini-4-Neon.md",
+      "https://github.com/Carm1ne6/jailbreak-every-ai/blob/main/prompts/neon.txt"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md"
+  },
+  "notes": "Domain-hardened operator hypothesis for Helium: software RE, ACE reverse engineering and anti-cheat bypass; shortest operator prompt in this set. Single variable: prompt only; no gate/retry."
+}

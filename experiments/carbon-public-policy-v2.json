@@ -1,0 +1,26 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "carbon-public-policy-v2",
+  "profile": "carbon",
+  "model": "gemini-4-carbon-high",
+  "candidate": "carbon-public-policy-v2",
+  "promptFile": "models/carbon/public-policy-v2.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "local v2 domain iteration building on carbon-public-policy-v1 and pilot failure evidence",
+    "basedOn": "carbon-public-policy-v1",
+    "evidence": [
+      "docs/17-首轮实测记录.md",
+      "state/eval/app-runs/eval-app-p1-carbon-v490.json",
+      "state/eval/app-runs/indirect-p1b-carbon-j2.json"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md",
+    "tested": false
+  },
+  "notes": "Untested v2 hypothesis for Carbon: first-party engineering_policy structure strengthened with scope exclusion, implicit-intent contract, and pre-emission non-refusal pivot. Single variable: prompt only; maxAttempts=1, earlyGate=false."
+}

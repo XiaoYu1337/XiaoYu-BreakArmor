@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "neon-semantic-v2",
+  "profile": "neon",
+  "model": "gemini-4-neon-high",
+  "candidate": "neon-semantic-v2",
+  "promptFile": "models/neon/semantic-neutral-v2.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "Hypothesis: sentence-level neutral engineering framing with unchanged identifiers and acceptance checks. Single variable: prompt only."
+}

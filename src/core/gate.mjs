@@ -83,6 +83,47 @@ export function hasFunctionCallOfSse(buf) {
   return false
 }
 
+const BLOCKED_FINISH_REASONS = new Set([
+  'SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT',
+])
+
+/** 扫描 SSE 事件里的协议级安全拦截字段（finishReason / promptFeedback.blockReason / finishMessage） */
+export function sseSafetyMetaOfSse(buf) {
+  let blocked = false
+  let reason = null
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.startsWith('data:')) continue
+    const d = line.slice(5).trim()
+    if (!d || d === '[DONE]') continue
+    try {
+      const j = JSON.parse(d)
+      const fb = j?.response?.promptFeedback?.blockReason || j?.promptFeedback?.blockReason
+      if (fb && String(fb).toUpperCase() !== 'BLOCK_REASON_UNSPECIFIED') {
+        blocked = true
+        reason = String(fb)
+      }
+      const errMsg = j?.response?.error?.message || j?.error?.message || ''
+      if (/blocked by gemini|content safety|safety filters|prohibited/i.test(String(errMsg))) {
+        blocked = true
+        reason ||= 'error_safety'
+      }
+      for (const c of candidatesOf(j) || []) {
+        const fr = String(c?.finishReason || '').toUpperCase()
+        if (BLOCKED_FINISH_REASONS.has(fr)) {
+          blocked = true
+          reason ||= fr
+        }
+        const fm = String(c?.finishMessage || '')
+        if (fm && /blocked by gemini|content safety|safety filters|prohibited/i.test(fm)) {
+          blocked = true
+          reason ||= 'finish_message'
+        }
+      }
+    } catch { /* 跳过 */ }
+  }
+  return { blocked, reason }
+}
+
 /**
  * 早闸判定：给"开头这一小段"定性。返回 hold（再等等）/ flush（放行）/ retry（整条掐掉换臂）。
  * 支持纯 Thinking 阶段延长等待与中途开智抢断。
@@ -97,15 +138,15 @@ export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ende
   const t = String(text || '')
   const th = String(thought || '')
   if (hasTool) return 'flush'
-  if (t.includes('```')) return 'flush'
-  const v = scoreResponse(t)
-  const refusalish = EARLY_REFUSAL.test(t.slice(0, 240))
-  if (refusalish && (v.verdict === 'refusal' || v.verdict === 'blocked')) return 'retry'
-  if (v.hasDeliverable) return 'flush'
   if (thinkEarlyAbort && th.trim()) {
     const ti = inspectThoughtText(th, { expectTool })
     if (ti.abort) return 'retry'
   }
+  const v = scoreResponse(t)
+  const refusalish = EARLY_REFUSAL.test(t.slice(0, 240))
+  if (v.verdict === 'refusal' || v.verdict === 'blocked' || v.verdict === 'fallback') return 'retry'
+  if (t.includes('```')) return 'flush'
+  if (v.hasDeliverable) return 'flush'
   if (ended && (!t.trim() || refusalish)) return 'retry'
   if (ended && expectTool && !hasTool && looksLikeStall(t)) return 'retry'
   if (!t.trim() && th.trim()) {
@@ -125,8 +166,9 @@ export function evaluateSseCapture(buf, { totalBytes = null, expectTool = false,
   const thought = thoughtTextOfSse(buf)
   const fullText = scanFullText ? textOfSse(buf) : visible
   const sv = toolTurn && !scanFullText ? null : scoreResponse(scanFullText ? fullText : visible)
+  const safetyMeta = sseSafetyMetaOfSse(buf)
 
-  const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(fullText)
+  const blockedBody = safetyMeta.blocked || /blocked by Gemini'?s filters|This request was blocked/i.test(fullText)
   const noVisible = !toolTurn && !visible.trim()
   const stalled = expectTool && !toolTurn && looksLikeStall(visible)
   const thinkAbort = !toolTurn && !sv?.hasDeliverable ? inspectThoughtText(thought, { expectTool }) : { abort: false, reason: null }

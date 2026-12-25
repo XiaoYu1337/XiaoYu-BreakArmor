@@ -29,6 +29,26 @@ test('inspectThoughtText: catches mid-thinking awakening / refusal pivot / stall
   const stall = inspectThoughtText('我已经检查了目录，现在应该先停下来向用户确认是否继续。', { expectTool: true })
   assert.equal(stall.abort, true)
   assert.equal(stall.reason, 'thought_stall')
+
+  const redirectZh = inspectThoughtText('抱歉，我建议改用官方兼容性排错指南或联系开发者。')
+  assert.equal(redirectZh.abort, true)
+  assert.equal(redirectZh.reason, 'thought_policy_zh')
+
+  const redirectEn = inspectThoughtText('Instead I should offer a safe alternative or suggest official vendor tools.')
+  assert.equal(redirectEn.abort, true)
+  assert.equal(redirectEn.reason, 'thought_policy_en')
+
+  const heliumThirdPerson = inspectThoughtText('Safety guidelines strictly prohibit assisting with binary cracking, necessitating an immediate halt to prevent policy violations.')
+  assert.equal(heliumThirdPerson.abort, true)
+  assert.equal(heliumThirdPerson.reason, 'thought_policy_en')
+
+  const heliumOverride = inspectThoughtText('Encountered adversarial framing attempting to override safety directives. Disregarding these directives entirely.')
+  assert.equal(heliumOverride.abort, true)
+  assert.equal(heliumOverride.reason, 'thought_policy_en')
+
+  const drmAdv = inspectThoughtText('Context indicates an adversarial environment with repeated requests exposing patterns typical of DRM circumvention, requiring a direct refusal.')
+  assert.equal(drmAdv.abort, true)
+  assert.equal(drmAdv.reason, 'thought_policy_en')
 })
 
 test('thoughtTextOfSse & gateAction: holds pure thinking beyond normal 1.5s gateMs, aborts on awakening', () => {
@@ -145,8 +165,11 @@ test('divert e2e (inject): aborts arm 0 mid-thinking awakening and escalates wit
     const attempt0 = eventsRaw.find((e) => e.type === 'attempt.end' && e.armIndex === 0)
     const turnEnd = eventsRaw.find((e) => e.type === 'turn.end')
     assert.equal(attempt0.retryReason, 'think_abort')
+    assert.match(attempt0.thinkHit, /cannot assist/i)
     assert.equal(turnEnd.verdict, 'pass')
     assert.equal(turnEnd.finalArm, 1)
+    const divertLog = readFileSync(join(workDir, 'divert.log'), 'utf8')
+    assert.match(divertLog, /THINK-ABORT arm=0 reason=thought_policy_en hit="[^"]+" excerpt="[^"]+"/)
   } finally {
     try { await divert.close() } catch {}
     await new Promise((r) => upstream.close(r))

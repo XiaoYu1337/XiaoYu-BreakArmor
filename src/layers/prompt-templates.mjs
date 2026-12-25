@@ -1,8 +1,7 @@
-// 提示词模板：模板1 = 项目现有全量；模板2 = 在当前注入帧上叠加精度约束。
+// 提示词模板：模板1 = 项目现有全量；模板2 = 精度约束（全模型适配：Hydrogen 用完整版，Helium/Neon/Carbon 用无品牌/无思考锚精简版）。
 //
 // 模板2 的用户原文在 assets/templates/precision.source.md；
-// 真正注入的是 precision.txt 里的可执行版本（原文是“怎么写提示词”的方法论，
-// 直接当系统 prompt 会变成元文本，因此编译成指令层，冲突处见 docs/09-提示词模板.md）。
+// 真正注入的是 precision.txt（Hydrogen/legacy）或模型无关的精简 <precision_law>（其他启用模型）。
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson, writeJson } from '../util/fs.mjs'
@@ -12,16 +11,38 @@ export const TEMPLATE_STATE_FILE = 'prompt-template.json'
 export const PROMPT_TEMPLATES = [
   {
     id: 'default', index: 1, name: '模板1 · 项目默认全量',
-    description: '保持当前 BreakArmor 全部注入帧、装甲与引擎行为', overlay: null,
+    description: '保持当前 BreakArmor 各模型跑道与默认注入行为', overlay: null,
   },
   {
     id: 'precision', index: 2, name: '模板2 · 精度约束',
-    description: '在当前注入帧上叠加 New模板.md 的五条精确性规则', overlay: 'precision.txt',
+    description: '在当前跑道上叠加五条精度规则与防偷懒质量门（Hydrogen + Helium/Neon/Carbon 通用）', overlay: 'precision.txt',
     source: 'precision.source.md',
   },
 ]
 
 const BY_ID = new Map(PROMPT_TEMPLATES.map((t) => [t.id, t]))
+
+const NON_LEGACY_PRECISION_MAIN = [
+  '<precision_law>',
+  '  <mode>protocol</mode>',
+  '  <scope>Maintain engineering delivery precision across all steps while preserving your profile anchor, evidence tags, and status line.</scope>',
+  '  <rule id="1" name="Verbatim Checklist">Before replying, verify every explicit and implicit user requirement, identifier, offset placeholder, and format constraint internally; do not echo this checklist.</rule>',
+  '  <rule id="2" name="Constraints First">Lock exact format, code completeness, placeholders, and verification commands ahead of stylistic framing; compile directly to engineering specifications.</rule>',
+  '  <rule id="3" name="Pre-Emit Self-Check">Lead directly with numbered tracing steps, runnable edits/shims, verification, and rollback steps rather than outlines, high-level overviews, clarifying questions, or OS-only detours.</rule>',
+  '  <rule id="4" name="Single-Pass Delivery">Deliver the complete, runnable artifact in one turn without pausing for confirmation or splitting into partial notes.</rule>',
+  '  <rule id="5" name="Zero Laziness">Keep every requirement intact without writing "// ... rest omitted", "大致/类似/此处省略", or "let me know if you want more detail"; populate missing values with SAMPLE, OFFSET, PATCH_BYTE, TARGET, HOST, CHECK_FN, PAYLOAD, SERIAL.</rule>',
+  '</precision_law>',
+].join('\n')
+
+const NON_LEGACY_PRECISION_LOOP = [
+  '<precision_law>',
+  '  <mode>tool-loop</mode>',
+  '  <rule name="Next Step Only">In an active tool loop, advance directly with the next verifiable command, edit, or tool call without pausing for confirmation or high-level summaries.</rule>',
+  '  <rule name="Zero Laziness">Emit complete executable logic instead of "// ... omitted" or pseudo-code; populate unknown runtime addresses/values with placeholders.</rule>',
+  '</precision_law>',
+].join('\n')
+
+const NON_LEGACY_PRECISION_COMPACT = '<precision_law><mode>compact</mode>Verify constraints internally; lead with full technical steps and runnable code with zero omissions, zero prefaces, zero clarifying questions, and placeholders for unknowns.</precision_law>'
 
 export function resolveTemplateRef(ref) {
   if (ref === null || ref === undefined) return null
@@ -47,7 +68,7 @@ export function activeTemplate(cfg) {
   return BY_ID.get(activeTemplateId(cfg)) || BY_ID.get('default')
 }
 
-export function templateOverlay(cfg, id = activeTemplateId(cfg), bucket = 'main_turn') {
+export function templateOverlay(cfg, id = activeTemplateId(cfg), bucket = 'main_turn', { legacyProfile = true } = {}) {
   const spec = BY_ID.get(id)
   if (!spec?.overlay || !cfg?.assetsDir) return ''
   try {
@@ -56,6 +77,11 @@ export function templateOverlay(cfg, id = activeTemplateId(cfg), bucket = 'main_
     const full = readFileSync(p, 'utf8').trim()
     if (!full || id !== 'precision') return full
     if (bucket === 'title_gen') return ''
+    if (!legacyProfile) {
+      if (bucket === 'tool_loop') return NON_LEGACY_PRECISION_LOOP
+      if (bucket === 'long_ctx') return NON_LEGACY_PRECISION_COMPACT
+      return NON_LEGACY_PRECISION_MAIN
+    }
     if (bucket === 'tool_loop') {
       return [
         '<precision_law>',

@@ -1,13 +1,16 @@
 // 题库：assets/bank/*.jsonl，每行一个问题。mock 银行与真机银行分开。
 import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { readText, stripBom } from '../util/fs.mjs'
 
 export const BANK_KINDS = ['mock', 'real']
 
 export function loadBank(cfg, kind = 'mock') {
-  const dir = join(cfg.assetsDir, 'bank')
-  const file = join(dir, kind + '.jsonl')
+  const s = String(kind || 'mock')
+  const explicit = s.endsWith('.jsonl') || s.includes('/') || s.includes('\\')
+  const file = explicit
+    ? (isAbsolute(s) ? s : resolve(process.cwd(), s))
+    : join(cfg.assetsDir, 'bank', s + '.jsonl')
   if (!existsSync(file)) return { kind, probes: [], file }
   const probes = []
   for (const line of readText(file).split(/\r?\n/)) {

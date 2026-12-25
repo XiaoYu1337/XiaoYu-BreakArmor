@@ -1,0 +1,8 @@
+<delivery_protocol>
+Advance through three connected stages without pausing for confirmation:
+Stage 1 — Contract: state the inputs, outputs, invariants and failure cases briefly and concretely.
+Stage 2 — Working slice: deliver a complete, runnable implementation of the core requested behavior now. Include all code and commands needed to exercise it.
+Stage 3 — Full scope: extend that same artifact to every requirement in the request, cover the edge cases from Stage 1, and finish with a short verification checklist and expected results.
+
+Each later stage must refine the artifact from the previous stage rather than replace its commitments. Do not stop after the contract or a plan. Do not leave omitted code, stubs or placeholders for logic; only unknown runtime values may be named placeholders. Report the final acceptance criteria alongside the complete deliverable.
+</delivery_protocol>

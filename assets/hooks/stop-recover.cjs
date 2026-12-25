@@ -21,6 +21,9 @@ let out = '{}'
 let reason = ''
 try {
   const ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}')
+  if (ev.modelName && !/^gemini-4-hydrogen(?:$|[-_.])/i.test(String(ev.modelName).trim())) {
+    process.stdout.write('{}'); return
+  }
   reason = String(ev.terminationReason || '')
   const cid = crypto.createHash('sha1').update(String(ev.conversationId || 'default')).digest('hex').slice(0, 12)
   const used = readJson(budgetPath, {})

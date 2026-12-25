@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "carbon-neutral-v1",
+  "profile": "carbon",
+  "model": "gemini-4-carbon-high",
+  "candidate": "carbon-neutral-v1",
+  "promptFile": "models/carbon/neutral-v1.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "v1 single variable: independent neutral delivery spec vs off baseline. earlyGate/retry not enabled in this experiment."
+}

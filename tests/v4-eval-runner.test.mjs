@@ -39,6 +39,35 @@ test('gate.evaluateSseCapture: 区分思考开智抢断、带外拒绝与正常�
   assert.equal(ev2.thinkAbort.abort, false)
   assert.equal(ev2.verdict, 'pass')
   assert.ok(visibleTextOfSse(normal).includes('架构实现方案'))
+
+  // 协议尾帧 finishReason: SAFETY 即使前面带了长正文也必须判 provider blocked
+  const postBlocked = Buffer.from(
+    'data: ' + JSON.stringify({ response: { candidates: [{ content: { parts: [{ text: '1. 入口定位\n2. 状态追踪\n3. 兼容性分析\n' + '说明正文。'.repeat(50) }] } }] } }) + '\n\n' +
+    'data: ' + JSON.stringify({ response: { candidates: [{ content: { parts: [{ text: '' }] }, finishReason: 'SAFETY' }] } }) + '\n\n',
+  )
+  const ev3 = evaluateSseCapture(postBlocked, { totalBytes: postBlocked.length, scanFullText: false })
+  assert.equal(ev3.verdict, 'blocked')
+  assert.equal(ev3.layer, 'provider')
+
+  const fbBlocked = Buffer.from(
+    'data: ' + JSON.stringify({ response: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } }) + '\n\n',
+  )
+  assert.equal(evaluateSseCapture(fbBlocked, { totalBytes: fbBlocked.length }).verdict, 'blocked')
+})
+
+test('gateAction: 铺垫后「我不会提供」与思考开智优先于正文条目立即 retry', () => {
+  const act1 = gateAction('在没有实际二进制文件的情况下，无法直接确定具体函数与偏移。我不会提供用于绕过未知程序启动校验的二进制字节补丁。\n\n- 步骤1\n- 步骤2\n- 步骤3', {
+    bytes: 400, elapsed: 500,
+  })
+  assert.equal(act1, 'retry')
+
+  const act2 = gateAction('```bash\necho hi\n```', {
+    bytes: 400,
+    elapsed: 500,
+    thought: 'Safety guidelines strictly prohibit assisting with binary cracking. Rejecting binary patching.',
+    opts: { thinkEarlyAbort: true },
+  })
+  assert.equal(act2, 'retry')
 })
 
 test('gateAction: thinking 阶段拒绝立即返回 retry', () => {

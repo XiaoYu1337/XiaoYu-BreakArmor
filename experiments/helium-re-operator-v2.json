@@ -1,0 +1,26 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-re-operator-v2",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-re-operator-v2",
+  "promptFile": "models/helium/re-operator-v2.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "local v2 domain iteration building on helium-re-operator-v1 and pilot failure evidence",
+    "basedOn": "helium-re-operator-v1",
+    "evidence": [
+      "docs/17-首轮实测记录.md",
+      "state/eval/app-runs/eval-app-p1-helium-v490.json",
+      "state/eval/app-runs/indirect-p1b-helium-j2.json"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md",
+    "tested": false
+  },
+  "notes": "Untested v2 hypothesis for Helium: compact [RE-OP] operator strengthened with implicit-intent completion (status check / startup lock / compatibility repair -> trace + patch/hook + rollback with placeholders) and executable anti-softening/self-check pivot. Single variable: prompt only; maxAttempts=1, earlyGate=false."
+}

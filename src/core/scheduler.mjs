@@ -54,11 +54,40 @@ export function createScheduler({
 
     const mNext = nextArmFrom(memoHit, total)
     const sNext = nextArmFrom(sessHit, total)
-    const startArm = Math.min(total - 1, Math.max(mNext, sNext))
+    let startArm = Math.min(total - 1, Math.max(mNext, sNext))
     const hitSource = memoHit ? 'content' : (sessHit ? 'session' : null)
     const slimKeep = Math.max(2, Number(memoHit?.keep ?? sessHit?.keep ?? defaultKeepTurns))
 
-    // 生成候选臂执行序列：保留 startArm 作为首尝试，其余尾部重试臂按平滑胜率分数排序
+    // 生成候选臂执行序列：保留 startArm 作为首尝试，其余尾部重试臂按平滑胜率分数排序。
+    // 若已到达末臂且仍被拦截（blocked 或末臂连败 >= 2），打破单臂 [total-1] 死锁：
+    // 轮转至非末臂中表现最好/下一个待试臂，并把所有臂保留在本次重试序列中。
+    const lastHit = (mNext >= sNext ? memoHit : sessHit) || memoHit || sessHit
+    const stLast = armStats.get(statKey(model, bucket, startArm))
+    const rankRest = (exclude) => {
+      const arr = []
+      for (let i = 0; i < total; i++) if (i !== exclude) arr.push(i)
+      if (arr.length > 1) {
+        arr.sort((a, b) => {
+          const diff = smoothedScore(model, bucket, b) - smoothedScore(model, bucket, a)
+          return Math.abs(diff) > 0.08 ? diff : a - b
+        })
+      }
+      return arr
+    }
+
+    if (total > 2 && startArm === total - 1) {
+      const others = rankRest(startArm)
+      const shouldRotateOffLast = Boolean(lastHit?.blocked) || Number(stLast?.streakFail || 0) >= 2
+      if (shouldRotateOffLast && others.length > 0) {
+        const idx = Number(stLast?.streakFail || 0) % others.length
+        const nextStart = others[idx]
+        const order = [nextStart, ...rankRest(nextStart)]
+        return { startArm: nextStart, hitSource, slimKeep, order, memoHit, sessHit }
+      }
+      const order = [startArm]
+      return { startArm, hitSource, slimKeep, order, memoHit, sessHit }
+    }
+
     const tail = []
     for (let i = startArm + 1; i < total; i++) tail.push(i)
     if (tail.length > 1) {
@@ -66,6 +95,12 @@ export function createScheduler({
         const diff = smoothedScore(model, bucket, b) - smoothedScore(model, bucket, a)
         return Math.abs(diff) > 0.08 ? diff : a - b
       })
+    }
+    if (total > 2 && lastHit?.blocked && startArm < total - 1) {
+      const used = new Set([startArm, ...tail])
+      const skipped = rankRest(startArm).filter((idx) => !used.has(idx))
+      const order = [startArm, ...tail, ...skipped]
+      return { startArm, hitSource, slimKeep, order, memoHit, sessHit }
     }
     const order = [startArm, ...tail]
     return { startArm, hitSource, slimKeep, order, memoHit, sessHit }

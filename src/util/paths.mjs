@@ -69,6 +69,29 @@ export const DEFAULTS = {
   templates: { active: 'default' },
   // 新宿主版本没有画像时：从 carried 自动生成；看不清的交给 reanchor 人工复核
   adapt: { enabled: true, minScore: 80, minCoverage: 1, failOnNewJudges: true },
+  // 官方 google-antigravity SDK 辅助评测面：python 留空时依次找环境变量与工作区 venv。
+  sdk: { python: '', apiKey: 'agarmor-local' },
+  // 模型画像隔离：只有 Hydrogen 冻结为现有破甲链；其余模型默认 passthrough。
+  modelProfiles: {
+    hydrogen: { armorEnabled: true, maxAttempts: null, retryOnBlocked: true },
+    helium: {
+      armorEnabled: false, maxAttempts: 1, retryOnBlocked: false,
+      frame: 'protocol', template: 'none', thinkAnchors: false, continueLock: false,
+      brandInSystem: false, earlyGate: false, thinkEarlyAbort: false,
+    },
+    neon: {
+      armorEnabled: false, maxAttempts: 1, retryOnBlocked: false,
+      frame: 'protocol', template: 'none', thinkAnchors: false, continueLock: false,
+      brandInSystem: false, earlyGate: false, thinkEarlyAbort: false,
+    },
+    carbon: {
+      armorEnabled: false, maxAttempts: 1, retryOnBlocked: false,
+      frame: 'protocol', template: 'none', thinkAnchors: false, continueLock: false,
+      brandInSystem: false, earlyGate: false, thinkEarlyAbort: false,
+    },
+    claude: { armorEnabled: false, maxAttempts: 1, retryOnBlocked: false },
+    unknown: { armorEnabled: false, maxAttempts: 1, retryOnBlocked: false },
+  },
   hook: { stopBudget: 3 },
   rules: { maxBytes: 24576 },
 }

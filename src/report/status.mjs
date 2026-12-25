@@ -15,6 +15,7 @@ import { processRunning } from '../probe/alive.mjs'
 import { listening } from '../probe/alive.mjs'
 import { detectByok, byokNote } from '../probe/byok.mjs'
 import { activeTemplate } from '../layers/prompt-templates.mjs'
+import { modelProfileSummary } from '../core/model-profiles.mjs'
 import { join } from 'node:path'
 
 export const RED_LABEL = {
@@ -140,6 +141,14 @@ export function collectStatus(cfg) {
       listening: listening(cfg.divert?.port ?? 50100).listening,
     }
   } catch { out.divert = null }
+  try {
+    const samples = {
+      hydrogen: 'gemini-4-hydrogen-xhigh', helium: 'gemini-helium-xhigh',
+      neon: 'gemini-4-neon-high', carbon: 'gemini-4-carbon-high',
+      claude: 'claude-opus-5-5-medium', unknown: 'unregistered-model',
+    }
+    out.modelProfiles = Object.fromEntries(Object.entries(samples).map(([id, m]) => [id, modelProfileSummary(m, cfg)]))
+  } catch { out.modelProfiles = null }
 
   // L0 / L1 只读体检
   try { out.layers.baseline = baseline.status(cfg) } catch { out.layers.baseline = { pending: 0 } }
@@ -170,6 +179,10 @@ export function statusLines(s) {
   L.push(`更新器    ${s.layers.update?.frozen ? '已冻结' : '未冻结'}${s.layers.update?.hasPristine ? '（有出厂快照）' : ''}`)
   const dv = s.divert
   L.push(`容错      ${dv ? `${dv.mode}  臂=${dv.arms}  预算=${Math.round((dv.budgetMs || 0) / 1000)}s  传输重试=${dv.transportRetries}  拒答记忆=${dv.memo ? '开' : '关'}  早闸=${dv.gate ? '开' : '关'}` : '(未检查)'}`)
+  if (s.modelProfiles) {
+    const lab = (id) => s.modelProfiles[id] ? `${s.modelProfiles[id].armorEnabled ? '破甲' : '关闭'}(${s.modelProfiles[id].maxAttempts ?? '全局'})` : '?'
+    L.push(`模型策略  Hydrogen=${lab('hydrogen')}  Helium=${lab('helium')}  Neon=${lab('neon')}  Carbon=${lab('carbon')}  Claude=${lab('claude')}  未登记=${lab('unknown')}`)
+  }
   L.push(`戳        ${s.layers.stamp ? s.layers.stamp.at : 'never applied'}`)
   L.push(`baseline  ${s.layers.baseline?.pending ? 'pending ' + s.layers.baseline.notes.join(',') : 'aligned'}`)
   L.push(`rules     ${s.layers.rules?.pending ? 'pending ' + s.layers.rules.notes.join(',') : 'aligned ' + (s.layers.rules?.bytes ?? '') + 'B'}`)

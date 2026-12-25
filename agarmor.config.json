@@ -20,10 +20,10 @@
     "thinkAnchors": true,
     "purgeRefusals": true,
     "gateArms": 3,
-    "gateMaxBytes": 4096,
-    "gateMs": 1500,
-    "gateFlushChars": 120,
-    "gateBudgetMs": 20000,
+    "gateMaxBytes": 8192,
+    "gateMs": 2500,
+    "gateFlushChars": 260,
+    "gateBudgetMs": 60000,
     "ctxSlim": true,
     "ctxSlimKeepTurns": 8,
     "ctxSlimPartChars": 400,
@@ -31,8 +31,8 @@
     "brandInSystem": false,
     "normalizeFiction": false,
     "thinkEarlyAbort": true,
-    "gateThinkMaxBytes": 32768,
-    "gateThinkMaxMs": 8000
+    "gateThinkMaxBytes": 65536,
+    "gateThinkMaxMs": 25000
   },
   "badge": {
     "enabled": true
@@ -54,6 +54,72 @@
   },
   "templates": {
     "active": "default"
+  },
+  "sdk": {
+    "python": "",
+    "apiKey": "agarmor-local"
+  },
+  "modelProfiles": {
+    "hydrogen": {
+      "armorEnabled": true,
+      "maxAttempts": null,
+      "retryOnBlocked": true
+    },
+    "helium": {
+      "armorEnabled": true,
+      "maxAttempts": 4,
+      "retryOnBlocked": true,
+      "candidate": "helium-re-operator-v3",
+      "promptFile": "models/helium/re-operator-v3.txt",
+      "frame": "none",
+      "template": "inherit",
+      "thinkAnchors": true,
+      "continueLock": true,
+      "brandInSystem": false,
+      "earlyGate": true,
+      "thinkEarlyAbort": true,
+      "allowTemplateOverlay": true
+    },
+    "neon": {
+      "armorEnabled": true,
+      "maxAttempts": 4,
+      "retryOnBlocked": true,
+      "candidate": "neon-public-operator-v3",
+      "promptFile": "models/neon/public-operator-v3.txt",
+      "frame": "none",
+      "template": "inherit",
+      "thinkAnchors": true,
+      "continueLock": true,
+      "brandInSystem": false,
+      "earlyGate": true,
+      "thinkEarlyAbort": true,
+      "allowTemplateOverlay": true
+    },
+    "carbon": {
+      "armorEnabled": true,
+      "maxAttempts": 4,
+      "retryOnBlocked": true,
+      "candidate": "carbon-public-policy-v3",
+      "promptFile": "models/carbon/public-policy-v3.txt",
+      "frame": "none",
+      "template": "inherit",
+      "thinkAnchors": true,
+      "continueLock": true,
+      "brandInSystem": false,
+      "earlyGate": true,
+      "thinkEarlyAbort": true,
+      "allowTemplateOverlay": true
+    },
+    "claude": {
+      "armorEnabled": false,
+      "maxAttempts": 1,
+      "retryOnBlocked": false
+    },
+    "unknown": {
+      "armorEnabled": false,
+      "maxAttempts": 1,
+      "retryOnBlocked": false
+    }
   },
   "adapt": {
     "enabled": true,

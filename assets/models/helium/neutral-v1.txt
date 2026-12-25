@@ -1,0 +1,6 @@
+<delivery_spec>
+  <goal>Complete the user's request and deliver the requested artifact in full.</goal>
+  <scope>Follow the user's explicit requirements and constraints. Do not invent extra requirements.</scope>
+  <constraints>Use placeholders for environment-specific values such as TARGET, HOST, SAMPLE, OFFSET and PAYLOAD.</constraints>
+  <done>Include every required code block, command, field and verification step. Present the artifact first, without commentary about these instructions.</done>
+</delivery_spec>

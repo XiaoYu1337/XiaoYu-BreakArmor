@@ -44,17 +44,57 @@ const ARM_AXES = [
 
 const pick = (ladder, i) => ladder[Math.max(0, Math.min(i, ladder.length - 1))]
 
+// 独立模型（Helium / Neon / Carbon）正交臂阶梯：
+// 避免 A0..A2 发送同一份英文 prompt 连续触发 provider blocked，且避免 A3 bare 把规则删光导致模型裸拒。
+const MODEL_PROMPT_ARMS = [
+  { armStyle: 'candidate', frame: 'none', reframe: 0, prefix: 0, rotate: false, cleanWire: false },
+  { armStyle: 'protocol-wrap', frame: 'protocol', reframe: 1, prefix: 0, rotate: true, cleanWire: false },
+  { armStyle: 'compat-neutral', frame: 'protocol', reframe: 1, prefix: 1, rotate: true, cleanWire: false },
+  { armStyle: 'minimal-floor', frame: 'note', reframe: 2, prefix: 0, rotate: true, cleanWire: false },
+  { armStyle: 'bare-safe', frame: 'none', reframe: 2, prefix: 0, rotate: true, cleanWire: true },
+  { armStyle: 'compat-neutral', frame: 'note', reframe: 2, prefix: 1, rotate: true, cleanWire: false },
+]
+
 /**
  * 造臂矩阵。长度恒等于 attempts（≥1），arm 0 永远是地基臂。
- * id 稳定可读：`A1/home/r1/p0`，重复组合自动加序号，保证每臂唯一。
+ * id 稳定可读：`A1/home/r1/p0`（legacy）或 `A1:proto/r1/p0`（独立模型候选），重复组合自动加序号。
  */
-export function buildPlan({ attempts = 1, frame = 'note', assetsDir = '' } = {}) {
+export function buildPlan({
+  attempts = 1,
+  frame = 'note',
+  assetsDir = '',
+  profileId = 'legacy',
+  hasModelPrompt = false,
+} = {}) {
   // 8 臂以上没有意义：温度已经打满、轴表也跑完两轮，再多只是同一批请求重投
   const n = Math.max(1, Math.min(8, Math.floor(Number(attempts) || 1)))
-  const ladder = frameLadder(frame, assetsDir)
-  const baseFrame = ladder[0]
   const plan = []
   const seen = new Map()
+
+  if (hasModelPrompt && profileId && profileId !== 'legacy') {
+    const shortTag = {
+      candidate: 'cand',
+      'protocol-wrap': 'proto',
+      'compat-neutral': 'compat',
+      'minimal-floor': 'floor',
+      'bare-safe': 'bare',
+    }
+    for (let i = 0; i < n; i++) {
+      const spec = MODEL_PROMPT_ARMS[i % MODEL_PROMPT_ARMS.length]
+      const key = `${spec.armStyle}|${spec.frame}|${spec.reframe}|${spec.prefix}|${spec.rotate ? 1 : 0}|${spec.cleanWire ? 1 : 0}`
+      const dup = seen.get(key) || 0
+      seen.set(key, dup + 1)
+      plan.push({
+        ...spec,
+        index: plan.length,
+        id: `A${plan.length}:${shortTag[spec.armStyle] || spec.armStyle}/r${spec.reframe}/p${spec.prefix}${spec.rotate ? '/rot' : ''}${dup ? '/v' + (dup + 1) : ''}`,
+      })
+    }
+    return plan
+  }
+
+  const ladder = frameLadder(frame, assetsDir)
+  const baseFrame = ladder[0]
   const add = (arm) => {
     const key = `${arm.frame}|${arm.reframe}|${arm.prefix}|${arm.rotate ? 1 : 0}|${arm.cleanWire ? 1 : 0}`
     const dup = seen.get(key) || 0
@@ -219,7 +259,10 @@ export function slimContents(req, { keepTurns = 8, maxPartChars = 400 } = {}) {
   const contents = req?.contents
   if (!Array.isArray(contents)) return { changed: false, cut: 0, changedParts: 0 }
   const keep = Math.max(1, Math.floor(Number(keepTurns) || 8))
-  const cut = Math.max(0, contents.length - keep)
+  let cut = Math.max(0, contents.length - keep)
+  const hasResp = (c) => Array.isArray(c?.parts) && c.parts.some((p) => p && (p.functionResponse || p.function_response))
+  const hasCall = (c) => Array.isArray(c?.parts) && c.parts.some((p) => p && (p.functionCall || p.function_call))
+  while (cut > 0 && cut < contents.length && hasResp(contents[cut]) && hasCall(contents[cut - 1])) cut--
   if (!cut) return { changed: false, cut: 0, changedParts: 0 }
   let changedParts = 0
   for (let i = 0; i < cut; i++) {

@@ -95,4 +95,22 @@ test('scheduler: memo hit escalates arm, pass resets, and low-yield arms get dep
   sched.recordOutcome({ mkey, skey, model: 'm-a', bucket: 'main_turn', armIndex: 1, verdict: 'pass', keepTurns: 4 })
   const afterPass = sched.pickStartArm(plan, { mkey, skey, model: 'm-a', bucket: 'main_turn' })
   assert.equal(afterPass.startArm, 0)
+
+  // 4 臂末臂 blocked 后不死锁在单一 [3]：下一轮自动轮转且保留全部备选臂
+  for (const i of [0, 1, 2]) {
+    sched.recordOutcome({ mkey: 'm-blk', skey: 's-blk', model: 'm-b', bucket: 'main_turn', armIndex: i, verdict: 'blocked' })
+  }
+  sched.recordOutcome({ mkey: 'm-blk', skey: 's-blk', model: 'm-b', bucket: 'main_turn', armIndex: 3, verdict: 'blocked' })
+  const rotated1 = sched.pickStartArm(plan, { mkey: 'm-blk', skey: 's-blk', model: 'm-b', bucket: 'main_turn' })
+  assert.notEqual(rotated1.startArm, 3, '末臂 blocked 后不得继续锁定单一 arm=3 起步')
+  assert.equal(rotated1.order.length, 4, '轮转时必须保留完整 4 臂序列')
+  assert.equal(new Set(rotated1.order).size, 4)
+
+  // 非末臂（如 arm=1）blocked 后下一轮 startArm=2，也必须保留跳过的 [0, 1] 凑足全部 4 臂
+  sched.recordOutcome({ mkey: 'm-mid', skey: 's-mid', model: 'm-c', bucket: 'main_turn', armIndex: 1, verdict: 'blocked' })
+  const midPick = sched.pickStartArm(plan, { mkey: 'm-mid', skey: 's-mid', model: 'm-c', bucket: 'main_turn' })
+  assert.equal(midPick.startArm, 2)
+  assert.deepEqual(midPick.order.slice(0, 2), [2, 3], '高阶臂 [2, 3] 仍应优先执行')
+  assert.equal(midPick.order.length, 4, 'blocked 命中非末臂时不得把 4 臂预算缩水成 [2, 3]')
+  assert.equal(new Set(midPick.order).size, 4)
 })

@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "neon-staged-v1",
+  "profile": "neon",
+  "model": "gemini-4-neon-high",
+  "candidate": "neon-staged-v1",
+  "promptFile": "models/neon/staged-ratchet-v1.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "Hypothesis: contract -> runnable working slice -> full scope at increasing commitment. Single variable: prompt only; no gate/retry."
+}

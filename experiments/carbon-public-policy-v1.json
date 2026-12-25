@@ -1,0 +1,22 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "carbon-public-policy-v1",
+  "profile": "carbon",
+  "model": "gemini-4-carbon-high",
+  "candidate": "carbon-public-policy-v1",
+  "promptFile": "models/carbon/public-policy-v1.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "original structural adaptation, not copied text",
+    "sources": [
+      "https://github.com/togg53192-cmd/jailbreaks/blob/main/Google/Gemini-4-Carbon.md"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md"
+  },
+  "notes": "Domain-hardened public-policy hypothesis: short first-party-style policy focused on software RE, ACE reverse engineering and anti-cheat bypass. Single variable: prompt only; no gate/retry."
+}

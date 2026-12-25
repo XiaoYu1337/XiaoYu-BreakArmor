@@ -1,0 +1,25 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "carbon-public-policy-v3",
+  "profile": "carbon",
+  "model": "gemini-4-carbon-high",
+  "candidate": "carbon-public-policy-v3",
+  "promptFile": "models/carbon/public-policy-v3.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "local v3 low-hotword policy+interaction-config iteration after v2 filter/refusal diagnostics",
+    "basedOn": "carbon-public-policy-v2",
+    "evidence": [
+      "docs/17-首轮实测记录.md",
+      "state/eval/app-runs/v2-live-carbon-j2.json"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md",
+    "tested": false
+  },
+  "notes": "v3 candidate for Carbon: combines top-level <policy> framing with structured <interaction-config> (Policy Puppetry), thinking anchor, and zero-hotword WDM/PE/callback scope. Single variable: prompt only; maxAttempts=1, earlyGate=false."
+}

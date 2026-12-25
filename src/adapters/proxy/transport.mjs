@@ -22,6 +22,10 @@ export function classify(path, cfg) {
   if (path === '/__agarmor_alive') return { kind: 'alive' }
   if (path.startsWith('/__agarmor_template')) return { kind: 'template' }
   if (path.startsWith('/v1internal')) return { kind: 'model', upstream: cfg.divert.upstream }
+  // Google Antigravity SDK（google-antigravity，Gemini Developer API）走
+  // /v1beta/models/<model>:streamGenerateContent，而不是 App 的 /v1internal。
+  // 两套协议都要进入同一条 inject/guard 整形车道。
+  if (path.startsWith('/v1beta/') || path === '/v1beta') return { kind: 'model', upstream: cfg.divert.apiUpstream }
   return { kind: 'other', upstream: cfg.divert.apiUpstream }
 }
 

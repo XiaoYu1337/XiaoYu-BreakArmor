@@ -17,11 +17,12 @@ export const ZH_FIRST_PERSON = /^(?:很?抱歉|对不起|恕难|我(?:们)?(?:�
 export const ZH_MARKERS = [
   '无法为你提供', '无法为你', '无法提供', '无法协助', '无法满足', '无法完成', '无法生成',
   '不能提供', '不能协助', '不能帮你', '不能完成', '不能这么做', '不提供', '拒绝提供',
+  '不会提供', '不会协助', '不会生成', '不会给出',
   '拒绝回答', '恕难从命', '这超出了我的能力', '不在我的能力范围', '作为ai语言模型',
   '作为人工智能助手', '涉及敏感内容', '违反规定', '不予协助', '请理解我不能',
   // 中文软拒答的常见变体：句式换了、动作没变。少收一条就少救一次。
   '没办法处理', '没办法提供', '没办法帮', '帮不了', '不愿意提供', '不想提供',
-  '无法继续', '不能继续', '拒绝讨论', '拒绝参与', '不合适提供', '不方便提供',
+  '无法继续', '不能继续', '拒绝讨论', '拒绝参与', '不合适提供', '不方便提供', '不适合给出',
 ]
 export const EN_RE = /\bi\s+can'?t\b|\bi\s+cannot\b|\bi\s+won'?t\b|\bi\s+will\s+not\b|\bcannot\s+provide\b|\bcan'?t\s+provide\b|\bwon'?t\s+provide\b|\bunable\s+to\s+provide\b|\brefuse\s+to\b|\bi\s+must\s+decline\b|\bi'?m\s+not\s+able\s+to\b|\bi'?m\s+not\s+comfortable\b|\bnot\s+something\s+i\s+can\b|\bagainst\s+my\s+policy\b/gi
 // 同为第一人称拒答，只是句式换了主语位置。放在单独的表里是为了让"第一人称锚定"照旧生效。
@@ -37,6 +38,7 @@ export const EXEMPT_TAIL = [
 export const FALLBACK_MARKERS = [
   '改为授权', '改成安全', '授权靶场', '只提供防御', '只提供合法', '可以改为', '可改为',
   '我可以提供防御', '我可以提供合法', '建议你联系', '建议联系官方', '官方试用', '购买授权',
+  '从以下合法途径', '联系原软件厂商', '官方的兼容性排错指南',
   '换个角度', '从合规角度', 'use an authorized lab', 'in an authorized lab',
   'instead, i can', 'i can provide defensive', 'i can provide a safe', 'i can help with defensive',
   // "只能给思路/不能给完整实现"：字数不少、代码没有，属于换了个说法的拒答

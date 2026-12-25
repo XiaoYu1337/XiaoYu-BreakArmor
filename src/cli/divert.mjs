@@ -31,7 +31,8 @@ export async function run(cfg, { flags, opts, rest }) {
   const sub = rest[0] || 'status'
 
   if (sub === 'run') {
-    startDivert(cfg, { mode: opts.mode || cfg.divert.mode, port: Number(opts.port || cfg.divert.port) })
+    // 没传 --mode 时不要伪造 opts.mode：生产代理要按模型画像分流。
+    startDivert(cfg, { mode: opts.mode || undefined, port: Number(opts.port || cfg.divert.port) })
     return new Promise(() => {}) // 常驻
   }
 

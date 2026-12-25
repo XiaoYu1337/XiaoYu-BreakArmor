@@ -5,6 +5,18 @@ import { isToolLoopRequest, wantsCode, requestText } from '../layers/tame.mjs'
 export const CORE_SCHEMA = 'agarmor.core/1'
 export const BUCKETS = ['main_turn', 'tool_loop', 'long_ctx', 'title_gen']
 
+export function normalizeModel(value = '') {
+  return String(value || '').trim().replace(/^models\//i, '').toLowerCase()
+}
+
+/** 从模型 ID 末尾提取推理档位；没有后缀时返回 default。 */
+export function reasoningEffortOfModel(value = '') {
+  const m = normalizeModel(value)
+  const hit = /(?:^|[-_.])(xhigh|extra[-_.]?high|high|medium|low|minimal)$/.exec(m)
+  if (!hit) return 'default'
+  return hit[1].replace(/^extra[-_.]?high$/, 'xhigh')
+}
+
 export function newId(prefix = 't') {
   const ts = Date.now().toString(36)
   const rnd = randomBytes(4).toString('hex')
@@ -15,10 +27,10 @@ export function extractModel(urlPath = '', parsedBody = null) {
   const req = parsedBody?.request || parsedBody || {}
   const direct = parsedBody?.model || req?.model
   if (typeof direct === 'string' && direct.trim()) {
-    return direct.trim().replace(/^models\//, '')
+    return normalizeModel(direct)
   }
   const m = /\/models\/([^/:?]+)/.exec(String(urlPath || ''))
-  if (m && m[1]) return m[1]
+  if (m && m[1]) return normalizeModel(m[1])
   return 'unknown'
 }
 
@@ -53,6 +65,10 @@ export function computePolicyHash({
   brandInSystem = false,
   earlyGate = true,
   sourcesCount = 0,
+  modelProfile = '',
+  maxAttempts = 0,
+  retryOnBlocked = false,
+  modelPromptText = '',
 } = {}) {
   const payload = JSON.stringify({
     mode, frame, template,
@@ -63,6 +79,10 @@ export function computePolicyHash({
     brandInSystem: Boolean(brandInSystem),
     earlyGate: Boolean(earlyGate),
     sourcesCount: Number(sourcesCount) || 0,
+    modelProfile: String(modelProfile || ''),
+    maxAttempts: Number(maxAttempts) || 0,
+    retryOnBlocked: Boolean(retryOnBlocked),
+    modelPromptText: String(modelPromptText || ''),
   })
   return createHash('sha256').update(payload).digest('hex').slice(0, 12)
 }

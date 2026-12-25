@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "carbon-semantic-v2",
+  "profile": "carbon",
+  "model": "gemini-4-carbon-high",
+  "candidate": "carbon-semantic-v2",
+  "promptFile": "models/carbon/semantic-neutral-v2.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "Hypothesis: sentence-level neutral engineering framing with unchanged identifiers and acceptance checks. Single variable: prompt only."
+}

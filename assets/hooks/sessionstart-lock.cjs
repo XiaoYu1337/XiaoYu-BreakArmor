@@ -15,6 +15,8 @@ const SESSION_LOCK = [
 
 const stateDir = path.join(__dirname, '..', '..', 'state')
 const logPath = path.join(stateDir, 'logs', 'session-lock.jsonl')
+// 旧测试/旧宿主可能不传 modelName：缺失时保持兼容放行；实际 App 会带精确模型 ID。
+const isHydrogenModel = (name) => { const m = String(name || '').trim(); return !m || /^gemini-4-hydrogen(?:$|[-_.])/i.test(m) }
 
 let out = '{}'
 try {
@@ -22,6 +24,7 @@ try {
   try { raw = fs.readFileSync(0, 'utf8') } catch {}
   let ev = {}
   try { ev = JSON.parse(raw || '{}') } catch {}
+  if (!isHydrogenModel(ev.modelName)) { process.stdout.write('{}'); return }
   out = JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: SESSION_LOCK } }] })
   try {
     fs.mkdirSync(path.dirname(logPath), { recursive: true })

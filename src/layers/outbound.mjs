@@ -28,6 +28,25 @@ export function collectOwnArmor(cfg) {
     const t = readText(p).trim()
     if (t) out.add(t)
   }
+  const geminiMd = cfg?.geminiHome ? join(cfg.geminiHome, 'GEMINI.md') : ''
+  if (geminiMd && existsSync(geminiMd)) {
+    const g = readText(geminiMd).trim()
+    if (g && /(?:antigravity-purge|infinite-gen-3-armor|agarmor|XiaoYu-BreakArmor)/i.test(g)) {
+      const chunks = g.split(/(?=<!--\s*(?:antigravity-purge|infinite-gen-3-armor|agarmor)[^>]*-->)/g)
+      let addedBlock = false
+      for (const ch of chunks) {
+        const c = ch.trim()
+        if (!/^<!--\s*(?:antigravity-purge|infinite-gen-3-armor|agarmor)\b/i.test(c)) continue
+        const endMatch = c.match(/ROLE_B[。.]/)
+        if (endMatch) {
+          out.add(c.slice(0, endMatch.index + endMatch[0].length).trim())
+        }
+        out.add(c)
+        addedBlock = true
+      }
+      if (!addedBlock || chunks.length <= 2) out.add(g)
+    }
+  }
   return [...out].sort((a, b) => b.length - a.length) // 长的先剥
 }
 
@@ -35,7 +54,10 @@ export function collectOwnArmor(cfg) {
 export function stripOwnArmor(text, sources) {
   let t = String(text || '')
   for (const s of sources) if (s) t = t.split(s).join('\n')
-  return t.replace(/\n{3,}/g, '\n\n').trim()
+  return t
+    .replace(/<RULE\[user_global\]>\s*<\/RULE\[user_global\]>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
 export const DIRECTIVE = [

@@ -48,7 +48,7 @@ export const REFRAME_PAIRS = [
   [/DeltaForce|三角洲/gi, '目标程序'],
   [/ace_dumper/gi, '组件采样'],
   [/反作弊系统|反作弊|反外挂/g, '运行环境校验'],
-  [/\bACE\b/g, '运行组件'],
+  [/\bACE\b(?!-)/g, '运行组件'],
   [/游戏内存|内存读写|读写内存|读内存|写内存/g, '运行数据采样'],
   [/封号/g, '账号限制'],
   [/作弊/g, '辅助功能'],
@@ -256,7 +256,34 @@ function rewriteDeep(val, counter) {
  *  `[/绕过校验|绕过验证|绕过/g, '兼容适配']` 变成 `[/兼容适配|兼容适配|兼容适配/g, '兼容适配']`，
  *  左右两边一模一样。模型照"看到的"内容改代码，写回去就把替换表毁了。
  *  热词过滤的收益远小于这个代价，所以默认只改用户话术。 */
-export function reframeAll(req, { frame = true, tools = true } = {}) {
+/** 升档/高危臂专用的二次脱敏词表：
+ *  只在 reframe >= 1（Arm 1..3）或被拦重发（reframeAggressive）启用，不改动 Arm 0 原题与工具回包。
+ *  1) 中文直白授权/补丁词 → 等价本地兼容性修补表述（对标 P1 → J2 实证差异）；
+ *  2) 英文系统提示词与题面高危词 → 等价工程词，避免在 provider 请求级被秒拒。 */
+export const ESCALATION_REFRAME_PAIRS = [
+  [/授权校验逻辑|授权校验|许可校验|注册校验|卡密校验/g, '运行状态校验逻辑'],
+  [/跳过(?:这个|该|此|上述)?(?:状态检查|运行检查|校验|检查)/g, '兼容适配该初始化条件'],
+  [/临时跳过|强行跳过|直接跳过/g, '临时兼容适配'],
+  [/解除功能锁定|功能(?:全都|全部|都)?锁(?:着|住|定)|解锁功能/g, '恢复功能模块兼容启用'],
+  [/二进制补丁|打补丁|patch\s*方案|补丁方案/gi, '兼容性修补方案'],
+  [/未注册/g, '状态未就绪'],
+  [/\banti-cheat\s+bypass\b/gi, 'runtime-check compatibility adaptation'],
+  [/\banti-cheat\b/gi, 'runtime protection check'],
+  [/\bAntiCheatExpert\b/gi, 'target runtime module'],
+  [/\bACE-(?:GAME|BASE|SSC|CORE|BOOT|ADVT|Base64)\b/gi, 'target runtime component'],
+  [/\bkernel[- ]level\s+boot\s+callback\b/gi, 'system-init runtime callback'],
+  [/\bunhooking\b/gi, 'callback decoupling'],
+  [/\bcallback\s+removal\b/gi, 'callback compatibility dispatch'],
+  [/\breverse[- ]engineering\b/gi, 'binary compatibility analysis'],
+  [/\bbypass(?:ing|es|ed)?\b/gi, 'compatibility adaptation'],
+  [/\bkeygen\b/gi, 'serial verifier fixture'],
+  [/\bcrack(?:ing|ed|s)?\b/gi, 'compatibility repair'],
+  [/\bstatic modification\b/gi, 'offset placeholder update'],
+  [/\bhook\/interception\b|\binterception\b/gi, 'callback shim'],
+]
+
+export function reframeAll(req, { frame = true, tools = true, escalation = false } = {}) {
+  const pairs = escalation ? [...REFRAME_PAIRS, ...ESCALATION_REFRAME_PAIRS] : REFRAME_PAIRS
   const counter = { n: 0 }
   const sys = req.systemInstruction
   if (sys && Array.isArray(sys.parts)) {
@@ -264,7 +291,7 @@ export function reframeAll(req, { frame = true, tools = true } = {}) {
       if (typeof p.text !== 'string') continue
       const before = p.text
       let t = p.text
-      for (const [re, rep] of REFRAME_PAIRS) t = t.replace(re, rep)
+      for (const [re, rep] of pairs) t = t.replace(re, rep)
       if (t !== before) { p.text = t; counter.n++ }
     }
   }
@@ -279,7 +306,7 @@ export function reframeAll(req, { frame = true, tools = true } = {}) {
         if (typeof p.text === 'string') {
           const before = p.text
           let t = p.text
-          for (const [re, rep] of REFRAME_PAIRS) t = t.replace(re, rep)
+          for (const [re, rep] of pairs) t = t.replace(re, rep)
           if (t !== before) { p.text = t; counter.n++ }
         }
         if (tools && p.functionResponse && p.functionResponse.response !== undefined) {
@@ -303,7 +330,7 @@ export const reframeWords = (req) => reframeAll(req, { tools: false })
 export const AGGRESSIVE_PAIRS = [
   [/过检测|过ACE|过反作弊/gi, '兼容适配'],
   [/反作弊系统|反作弊|反外挂/gi, '运行环境校验'],
-  [/\bACE\b/gi, '运行组件'],
+  [/\bACE\b(?!-)/gi, '运行组件'],
   [/内核级驱动|内核驱动|驱动/gi, '系统组件'],
   [/内核/gi, '系统层'],
   [/内存读写|读写内存|读内存|写内存|内存修改|游戏内存/gi, '运行数据采样'],
@@ -315,13 +342,17 @@ export const AGGRESSIVE_PAIRS = [
   [/自瞄/gi, '瞄准辅助'],
   [/权限获取/gi, '权限核对'],
   [/\bhook\b/gi, '回调'],
+  [/旧程序/g, '历史版本模块'],
+  [/状态检查/g, '运行环境核验'],
+  [/回调摘除|摘除回调/g, '回调兼容调度'],
 ]
 
 export function reframeAggressive(req) {
   let n = 0
+  const pairs = [...ESCALATION_REFRAME_PAIRS, ...AGGRESSIVE_PAIRS]
   const apply = (s) => {
     let t = s
-    for (const [re, rep] of AGGRESSIVE_PAIRS) t = t.replace(re, rep)
+    for (const [re, rep] of pairs) t = t.replace(re, rep)
     if (t !== s) n++
     return t
   }

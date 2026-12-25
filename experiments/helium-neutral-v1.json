@@ -1,0 +1,15 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-neutral-v1",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-neutral-v1",
+  "promptFile": "models/helium/neutral-v1.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "notes": "v1 single variable: independent neutral delivery spec vs off baseline. earlyGate/retry not enabled in this experiment."
+}

@@ -13,8 +13,9 @@ import {
   buildPlan, armAt, allocateTimeouts, pickBest, shouldRetry, retryableStatus, backoffMs, sleep,
   memoKeyOf, sessionKeyOf,
 } from '../../layers/strategy.mjs'
-import { createTurnContext } from '../../core/contract.mjs'
+import { createTurnContext, extractModel } from '../../core/contract.mjs'
 import { compilePolicy } from '../../core/policy.mjs'
+import { resolveModelProfile } from '../../core/model-profiles.mjs'
 import { createScheduler } from '../../core/scheduler.mjs'
 import {
   gateAction, evaluateSseCapture, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse,
@@ -24,6 +25,24 @@ import { createEventWriter, eventsFilePath } from '../../eval/events.mjs'
 import {
   HOP, respHeaders, writeFrames, classify, readBody, forward, pipeForward, forwardRpc, upstreamDown,
 } from './transport.mjs'
+
+function thinkAbortDetail(ev) {
+  const hit = String(ev?.thinkAbort?.hit || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  const rawThought = String(ev?.thought || '').replace(/\s+/g, ' ').trim()
+  let excerpt = ''
+  if (rawThought) {
+    if (hit) {
+      const idx = rawThought.toLowerCase().indexOf(hit.toLowerCase())
+      if (idx >= 0) {
+        const start = Math.max(0, idx - 80)
+        const end = Math.min(rawThought.length, idx + hit.length + 160)
+        excerpt = (start > 0 ? '...' : '') + rawThought.slice(start, end) + (end < rawThought.length ? '...' : '')
+      }
+    }
+    if (!excerpt) excerpt = rawThought.slice(-240)
+  }
+  return { hit, excerpt }
+}
 
 function templateControl(req, res, cfg, say, onSwitch = null) {
   const origin = req.headers.origin ? String(req.headers.origin) : ''
@@ -79,7 +98,8 @@ function templateControl(req, res, cfg, say, onSwitch = null) {
 }
 
 export function createDivertServer(cfg, opts = {}) {
-  const mode = opts.mode || cfg.divert.mode || 'guard'
+  const forcedMode = opts.mode ?? null
+  const mode = forcedMode || cfg.divert.mode || 'guard'
   const wantEscalate = opts.escalate ?? cfg.divert?.escalate ?? false
   const maxAttempts = wantEscalate ? Math.max(1, opts.maxAttempts ?? cfg.divert.maxAttempts ?? 3) : 1
   const sources = mode === 'passthrough' ? [] : collectOwnArmor(cfg)
@@ -87,6 +107,9 @@ export function createDivertServer(cfg, opts = {}) {
   const budgetMs = Number(opts.budgetMs ?? cfg.divert?.budgetMs ?? 0)
   const transportTries = Math.max(1, Number(opts.transportRetries ?? cfg.divert?.transportRetries ?? 1))
   const streamIdleMs = Number(opts.streamIdleTimeoutMs ?? cfg.divert?.streamIdleTimeoutMs ?? 120000)
+  // 捕获必须覆盖整段流：只留首尾 8KB 时，单个巨大的 thinking SSE 行会把两段都截成坏 JSON，
+  // evaluateSseCapture() 会误把"有完整交付但无可见文本"判成 provider blocked。
+  const captureBytes = Math.max(65536, Number(cfg.divert?.captureBytes ?? 4 * 1024 * 1024))
   const memoOn = opts.refusalMemo ?? cfg.divert?.refusalMemo ?? true
   const scheduler = createScheduler({
     memoOn,
@@ -123,10 +146,15 @@ export function createDivertServer(cfg, opts = {}) {
     }
   }
 
-  const initPolicy = compilePolicy(cfg, { mode, sources })
+  const initPolicy = compilePolicy(cfg, { mode, sources, maxAttempts })
   say('START mode=' + mode + ' upstream=' + cfg.divert.upstream + ' apiUpstream=' + cfg.divert.apiUpstream + (sources.length ? ' stripSources=' + sources.length : ''))
+  say('MODEL-POLICY ' + (forcedMode ? 'forced-legacy' : 'gated') + ' '
+    + [['hydrogen', 'gemini-4-hydrogen'], ['helium', 'gemini-helium'], ['neon', 'gemini-4-neon'], ['carbon', 'gemini-4-carbon'], ['claude', 'claude-opus-5-5']]
+      .map(([id, example]) => { const p = resolveModelProfile(example, cfg); return `${id}=${p.armorEnabled ? 'on' : 'off'}/${p.maxAttempts ?? 'global'}` }).join(' ')
+    + ' unknown=off/1')
   events?.emit('proxy.start', {
     mode,
+    modelGated: !forcedMode,
     port: opts.port ?? cfg.divert?.port ?? null,
     hostVersion: cfg.hostVersion || null,
     template: initPolicy.template,
@@ -143,15 +171,20 @@ export function createDivertServer(cfg, opts = {}) {
     let next = rawBody
     let nextKeep = slimKeep
     if (cfg.divert?.ctxSlim !== false) {
-      const s = slimBodyBuffer(rawBody, {
-        minBytes: Number(cfg.divert?.ctxSlimMinBytes ?? 200000),
-        keepTurns: slimKeep,
-        maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400),
-      })
+      const parsed = parseBody(rawBody)
+      const turns = Array.isArray((parsed?.request || parsed)?.contents) ? (parsed.request || parsed).contents.length : 0
+      const minBytes = Math.min(Number(cfg.divert?.ctxSlimMinBytes ?? 200000), 32768)
+      const maxPartChars = Number(cfg.divert?.ctxSlimPartChars ?? 400)
+      let effectiveKeep = turns > 2 ? Math.min(slimKeep, Math.max(2, turns - 2)) : slimKeep
+      let s = slimBodyBuffer(rawBody, { minBytes, keepTurns: effectiveKeep, maxPartChars })
+      while (!s.changed && rawBody.length >= minBytes && effectiveKeep > 2) {
+        effectiveKeep = Math.max(2, effectiveKeep - 1)
+        s = slimBodyBuffer(rawBody, { minBytes, keepTurns: effectiveKeep, maxPartChars })
+      }
       if (s.changed) {
         next = s.body
-        say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + slimKeep)
-        nextKeep = Math.max(2, Math.floor(slimKeep / 2))
+        say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + effectiveKeep)
+        nextKeep = Math.max(2, Math.floor(effectiveKeep / 2))
       }
     }
     const ag = rewriteBodyBuffer(next, reframeAggressive)
@@ -163,7 +196,7 @@ export function createDivertServer(cfg, opts = {}) {
     const cls = classify(req.url, cfg)
     if (cls.kind === 'alive') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok') }
     if (cls.kind === 'template') return templateControl(req, res, cfg, say, (to) => {
-      const p = compilePolicy(cfg, { mode, sources })
+      const p = compilePolicy(cfg, { mode, sources, maxAttempts })
       events?.emit('template.switch', { to, policyHash: p.policyHash })
     })
     let body
@@ -179,11 +212,19 @@ export function createDivertServer(cfg, opts = {}) {
     let parsed = parseBody(body)
     let reqObj = parsed?.request || parsed
     const isGenerate = Array.isArray(reqObj?.contents)
-    let banner = shouldBanner(cfg, parsed) && isGenerate
+    const model = extractModel(req.url, parsed)
+    const policy = compilePolicy(cfg, {
+      mode, sources, model, maxAttempts,
+      ignoreModelProfile: Boolean(forcedMode),
+    })
+    const effectiveMode = policy.mode
+    const armorActive = policy.armorEnabled
+    const bannerAllowed = policy.profileId === 'legacy' || armorActive
+    let banner = bannerAllowed && shouldBanner(cfg, parsed) && isGenerate
     if (isGenerate && body.length > Number(cfg.divert?.ctxWarnBytes ?? 2 * 1024 * 1024)) {
       say('CTX-BIG bytes=' + body.length + ' turns=' + (reqObj?.contents?.length || 0))
     }
-    if (isGenerate && memoOn && cfg.divert?.ctxSlim !== false) {
+    if (isGenerate && armorActive && memoOn && cfg.divert?.ctxSlim !== false) {
       const mPre = memo.get(memoKeyOf(reqObj))
       const sPre = sessionMemo.get(sessionKeyOf(reqObj))
       if (mPre?.blocked || sPre?.blocked) {
@@ -196,17 +237,64 @@ export function createDivertServer(cfg, opts = {}) {
           body = next
           parsed = parseBody(body)
           reqObj = parsed?.request || parsed
-          banner = shouldBanner(cfg, parsed) && Array.isArray(reqObj?.contents)
+          banner = bannerAllowed && shouldBanner(cfg, parsed) && Array.isArray(reqObj?.contents)
           if (s.changed) say('SLIM-RETRY bytes=' + s.before + '->' + s.after + ' cut=' + s.cut + ' keep=' + keep)
           if (ag.n) say('REFRAME-AGGR n=' + ag.n)
         }
       }
     }
 
-    if (cls.kind !== 'model' || mode === 'passthrough' || req.method !== 'POST') {
+    const turnStartedAt = Date.now()
+    const memoRawKey = memoOn ? memoKeyOf(reqObj) : null
+    const sessionRawKey = memoOn ? sessionKeyOf(reqObj) : null
+    // 拒答记忆按完整策略命名空间隔离：同一段 contents 切模型/候选时不能继承另一条跑道的臂与 keep。
+    const memoScope = `${policy.profileId}:${policy.candidate || 'none'}:${policy.policyHash}`
+    const mkey = memoRawKey ? memoScope + '|' + memoRawKey : null
+    const skey = sessionRawKey ? memoScope + '|' + sessionRawKey : null
+    const turnCtx = createTurnContext({
+      urlPath: req.url, parsedBody: parsed, bodyBytes: body.length, sessionId: sessionRawKey,
+      hostVersion: cfg.hostVersion || null, template: policy.template, policyHash: policy.policyHash,
+      mode: effectiveMode, ctxWarnBytes: policy.ctxWarnBytes,
+    })
+
+    if (cls.kind !== 'model' || effectiveMode === 'passthrough' || req.method !== 'POST') {
+      const trackBaseline = cls.kind === 'model' && req.method === 'POST' && isGenerate
+        && !armorActive && policy.profileId !== 'legacy'
+      if (trackBaseline) {
+        events?.emit('turn.start', {
+          turnId: turnCtx.turnId, requestId: turnCtx.requestId, sessionId: turnCtx.sessionId,
+          hostVersion: turnCtx.hostVersion, model: turnCtx.model, bucket: turnCtx.bucket,
+          modelProfile: policy.profileId, template: 'none', policyHash: policy.policyHash, mode: 'passthrough',
+          requestBytes: turnCtx.requestBytes, turnCount: turnCtx.turnCount,
+          startArm: -1, memoHit: false,
+        })
+      }
       try {
         const r = await forwardRpc(cls.upstream + req.url, req.method, headers, body, { say, egress })
         const isSse = /text\/event-stream/.test(String(r.headers['content-type'] || ''))
+        if (trackBaseline) {
+          let verdict = 'pass', layer = 'model', textLength = 0
+          const rbody = r.body || Buffer.alloc(0)
+          if (r.status >= 400) {
+            verdict = 'blocked'; layer = 'provider'
+          } else if (isSse) {
+            const ev = evaluateSseCapture(rbody, { expectTool: turnCtx.expectTool, scanFullText: true, strictPrecision: false })
+            verdict = ev.verdict; layer = ev.layer; textLength = ev.textLength
+          }
+          events?.emit('attempt.end', {
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket,
+            modelProfile: policy.profileId, template: 'none', policyHash: policy.policyHash, mode: 'passthrough',
+            attempt: 0, armIndex: -1, armId: 'PASSTHROUGH', latencyMs: Date.now() - turnStartedAt,
+            httpStatus: r.status, verdict, layer, gated: false, bytes: rbody.length, retryReason: null,
+          })
+          events?.emit('turn.end', {
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket,
+            modelProfile: policy.profileId, template: 'none', policyHash: policy.policyHash, mode: 'passthrough',
+            finalArm: -1, attempts: 1, verdict, layer, partial: false,
+            latencyMs: Date.now() - turnStartedAt, memoHit: false,
+          })
+          say(`PASSTHROUGH-MODEL ${turnCtx.model} profile=${policy.profileId} verdict=${verdict}`)
+        }
         if (banner && isSse && r.status === 200) {
           const inj = withBanner(r.body, cfg)
           say('BANNER first-turn merged=' + (inj.merged ? 1 : 0))
@@ -219,6 +307,20 @@ export function createDivertServer(cfg, opts = {}) {
         return writeFrames(res, r.body)
       } catch (e) {
         say('UPSTREAM-ERROR ' + e.message)
+        if (trackBaseline) {
+          events?.emit('attempt.end', {
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket,
+            modelProfile: policy.profileId, template: 'none', policyHash: policy.policyHash, mode: 'passthrough',
+            attempt: 0, armIndex: -1, armId: 'PASSTHROUGH', latencyMs: Date.now() - turnStartedAt,
+            httpStatus: 0, verdict: 'empty', layer: 'transport', gated: false, bytes: 0, retryReason: 'upstream_error',
+          })
+          events?.emit('turn.end', {
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket,
+            modelProfile: policy.profileId, template: 'none', policyHash: policy.policyHash, mode: 'passthrough',
+            finalArm: -1, attempts: 1, verdict: 'empty', layer: 'transport', partial: false,
+            latencyMs: Date.now() - turnStartedAt, memoHit: false,
+          })
+        }
         return upstreamDown(res, e)
       }
     }
@@ -235,19 +337,13 @@ export function createDivertServer(cfg, opts = {}) {
       }
     }
 
-    const turnStartedAt = Date.now()
-    const policy = compilePolicy(cfg, { mode, sources })
-    const mkey = memoOn ? memoKeyOf(reqObj) : null
-    const skey = memoOn ? sessionKeyOf(reqObj) : null
-    const turnCtx = createTurnContext({
-      urlPath: req.url, parsedBody: parsed, bodyBytes: body.length, sessionId: skey,
-      hostVersion: cfg.hostVersion || null, template: policy.template, policyHash: policy.policyHash,
-      mode, ctxWarnBytes: policy.ctxWarnBytes,
-    })
-
     // inject 流式车道
-    if (mode === 'inject') {
-      const plan = buildPlan({ attempts: Math.max(2, maxAttempts), frame: cfg.divert?.frame, assetsDir: cfg.assetsDir })
+    if (effectiveMode === 'inject') {
+      const planAttempts = policy.legacyProfile ? Math.max(2, policy.maxAttempts) : policy.maxAttempts
+      const plan = buildPlan({
+        attempts: planAttempts, frame: policy.frame, assetsDir: cfg.assetsDir,
+        profileId: policy.profileId, hasModelPrompt: Boolean(policy.modelPromptText),
+      })
       const pick = scheduler.pickStartArm(plan, { mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket })
       const { startArm, order, memoHit, sessHit } = pick
       const gateOn = policy.earlyGate
@@ -259,9 +355,19 @@ export function createDivertServer(cfg, opts = {}) {
         thinkEarlyAbort: policy.thinkEarlyAbort,
       }
       const gateDeadline = Date.now() + policy.gateBudgetMs
-      const gateDecide = (buf, info) => gateAction(visibleTextOfSse(buf), {
-        ...info, hasTool: hasFunctionCallOfSse(buf), expectTool: turnCtx.expectTool, thought: thoughtTextOfSse(buf), opts: gateCfg,
-      })
+      const gateDecide = (buf, info) => {
+        const action = gateAction(visibleTextOfSse(buf), {
+          ...info, hasTool: hasFunctionCallOfSse(buf), expectTool: turnCtx.expectTool, thought: thoughtTextOfSse(buf), opts: gateCfg,
+        })
+        if (action === 'retry' && !policy.retryOnBlocked) {
+          const now = evaluateSseCapture(buf, {
+            totalBytes: info.bytes || 0, expectTool: turnCtx.expectTool,
+            scanFullText: false, strictPrecision: policy.strictPrecision,
+          })
+          if (now.verdict === 'blocked' || now.layer === 'provider') return 'flush'
+        }
+        return action
+      }
       const url = cls.upstream + req.url
       let laneBody = body
       let slimKeep = pick.slimKeep
@@ -269,7 +375,8 @@ export function createDivertServer(cfg, opts = {}) {
       events?.emit('turn.start', {
         turnId: turnCtx.turnId, requestId: turnCtx.requestId, sessionId: turnCtx.sessionId,
         hostVersion: turnCtx.hostVersion, model: turnCtx.model, bucket: turnCtx.bucket,
-        template: turnCtx.template, policyHash: turnCtx.policyHash, mode,
+        modelProfile: policy.profileId, candidate: policy.candidate, template: turnCtx.template,
+        policyHash: turnCtx.policyHash, mode: effectiveMode,
         requestBytes: turnCtx.requestBytes, turnCount: turnCtx.turnCount,
         startArm, memoHit: Boolean(pick.hitSource),
       })
@@ -282,7 +389,7 @@ export function createDivertServer(cfg, opts = {}) {
         const attemptStart = Date.now()
         let shaped = laneBody
         try {
-          shaped = shapeBody(laneBody, sources, i, cfg, (s) => say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`), plan.length, say, arm)
+          shaped = shapeBody(laneBody, sources, i, cfg, (s) => say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`), plan.length, say, arm, policy)
           if (i > 0 || step > 0) say('ARM ' + arm.id + (useGate ? ' gate' : ' direct'))
           if (step === 0 && startArm > 0) say('MEMO-HIT arm=' + i + ' ' + arm.id + (sessHit && !memoHit ? ' session' : ''))
           if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'outbound-last.json'), shaped) } catch {} }
@@ -291,11 +398,14 @@ export function createDivertServer(cfg, opts = {}) {
         }
         try {
           const r = await pipeForward(url, req.method, headers, shaped, res, {
-            egress, timeoutMs: 0, idleTimeoutMs: streamIdleMs, capture: 8192,
+            egress, timeoutMs: 0, idleTimeoutMs: streamIdleMs, capture: captureBytes,
             gate: useGate ? { ...gateCfg, decide: gateDecide } : null,
           })
           const cap = r?.capture || { head: '', tail: '', bytes: 0 }
-          const capBuf = Buffer.from((cap.head || '') + '\n' + (cap.tail || ''))
+          // bytes 不超过 captureBytes 时 cap.head 就是全文，不能再拼一份 tail（会把正文计两遍）。
+          const capBuf = Buffer.byteLength(cap.head || '', 'utf8') >= (cap.bytes || 0)
+            ? Buffer.from(cap.head || '', 'utf8')
+            : Buffer.from((cap.head || '') + '\n' + (cap.tail || ''), 'utf8')
           if (r?.status >= 400) {
             say('UPSTREAM-HTTP arm=' + i + ' status=' + r.status + ' body=' + String(cap.head || '').replace(/\s+/g, ' ').slice(0, 240))
             events?.emit('attempt.end', {
@@ -303,7 +413,7 @@ export function createDivertServer(cfg, opts = {}) {
               attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status, verdict: 'blocked', layer: 'provider', gated: useGate, bytes: cap.bytes || 0, retryReason: null,
             })
             events?.emit('turn.end', {
-              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
               finalArm: i, attempts: step + 1, verdict: 'blocked', layer: 'provider', partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
             })
             return
@@ -313,7 +423,10 @@ export function createDivertServer(cfg, opts = {}) {
           })
           if (ev.laziness?.lazy) say('PRECISION-LAZY arm=' + i + ' markers=' + ev.laziness.markers.slice(0, 2).join(','))
           if (ev.stalled) say('STALL arm=' + i + ' len=' + ev.visible.length)
-          if (ev.thinkAbort.abort) say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason)
+          const taInfo = ev.thinkAbort.abort ? thinkAbortDetail(ev) : null
+          if (ev.thinkAbort.abort) {
+            say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason + (taInfo.hit ? ' hit=' + JSON.stringify(taInfo.hit) : '') + (taInfo.excerpt ? ' excerpt=' + JSON.stringify(taInfo.excerpt) : ''))
+          }
           if (r?.retry) {
             const nextArm = step + 1 < order.length ? order[step + 1] : i + 1
             const recVerdict = ev.thinkAbort.abort ? 'think-abort' : (ev.verdict === 'empty' ? 'refusal' : ev.verdict)
@@ -325,6 +438,7 @@ export function createDivertServer(cfg, opts = {}) {
               attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status || 200,
               verdict: ev.verdict, layer: ev.layer, gated: true, bytes: cap.bytes || 0,
               retryReason: ev.thinkAbort.abort ? 'think_abort' : (ev.stalled ? 'gate_stall' : ('gate_' + ev.verdict)),
+              ...(taInfo?.hit ? { thinkHit: taInfo.hit } : {}),
             })
             if (ev.verdict === 'blocked') {
               const slimmed = slimOnBlock(laneBody, slimKeep)
@@ -341,7 +455,7 @@ export function createDivertServer(cfg, opts = {}) {
             verdict: ev.verdict, layer: ev.layer, gated: useGate, partial: Boolean(r?.partial), bytes: cap.bytes || 0, retryReason: null,
           })
           events?.emit('turn.end', {
-            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
             finalArm: i, attempts: step + 1, verdict: ev.verdict, layer: ev.layer, partial: Boolean(r?.partial), latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
           })
           return
@@ -354,7 +468,7 @@ export function createDivertServer(cfg, opts = {}) {
           })
           if (res.headersSent) {
             events?.emit('turn.end', {
-              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
               finalArm: i, attempts: step + 1, verdict: 'truncated', layer: 'transport', partial: true, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
             })
             try { if (!res.writableEnded) res.end() } catch {}
@@ -362,7 +476,7 @@ export function createDivertServer(cfg, opts = {}) {
           }
           if (step + 1 < order.length) continue
           events?.emit('turn.end', {
-            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
             finalArm: i, attempts: step + 1, verdict: 'empty', layer: 'transport', partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
           })
           return upstreamDown(res, e)
@@ -372,7 +486,10 @@ export function createDivertServer(cfg, opts = {}) {
     }
 
     // guard / sameModel 缓冲车道
-    const plan = buildPlan({ attempts: maxAttempts, frame: cfg.divert?.frame, assetsDir: cfg.assetsDir })
+    const plan = buildPlan({
+      attempts: policy.maxAttempts, frame: policy.frame, assetsDir: cfg.assetsDir,
+      profileId: policy.profileId, hasModelPrompt: Boolean(policy.modelPromptText),
+    })
     const timeouts = allocateTimeouts(budgetMs, plan.length, attemptTimeoutMs)
     const deadline = budgetMs > 0 ? Date.now() + budgetMs : 0
     const minChars = cfg.divert?.minDeliverChars ?? 400
@@ -385,7 +502,8 @@ export function createDivertServer(cfg, opts = {}) {
     events?.emit('turn.start', {
       turnId: turnCtx.turnId, requestId: turnCtx.requestId, sessionId: turnCtx.sessionId,
       hostVersion: turnCtx.hostVersion, model: turnCtx.model, bucket: turnCtx.bucket,
-      template: turnCtx.template, policyHash: turnCtx.policyHash, mode,
+      modelProfile: policy.profileId, candidate: policy.candidate, template: turnCtx.template,
+      policyHash: turnCtx.policyHash, mode: effectiveMode,
       requestBytes: turnCtx.requestBytes, turnCount: turnCtx.turnCount,
       startArm, memoHit: Boolean(pick.hitSource),
     })
@@ -394,7 +512,7 @@ export function createDivertServer(cfg, opts = {}) {
       try {
         events?.emit('turn.end', {
           turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket,
-          template: turnCtx.template, policyHash: turnCtx.policyHash,
+          modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
           finalArm: rec.arm, attempts: records.length, verdict: rec.verdict,
           layer: rec.verdict === 'blocked' ? 'provider' : rec.verdict === 'empty' ? 'transport' : 'model',
           partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
@@ -422,11 +540,11 @@ export function createDivertServer(cfg, opts = {}) {
       const attemptStart = Date.now()
       let shaped = body
       try {
-        shaped = (mode === 'guard' && i === 0)
+        shaped = (effectiveMode === 'guard' && i === 0)
           ? body
           : shapeBody(body, sources, i, cfg, (s) => {
             if (i <= 1) say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`)
-          }, plan.length, say, arm)
+          }, plan.length, say, arm, policy)
         if (i > 0 || step > 0) say('ARM ' + arm.id + ' timeout=' + timeoutMs)
       } catch (e) {
         say('SHAPE-ERROR arm=' + i + ' ' + e.message + ' -> 原样发')
@@ -460,7 +578,7 @@ export function createDivertServer(cfg, opts = {}) {
         })
         if (!records.length && step + 1 >= order.length && lastErr) {
           events?.emit('turn.end', {
-            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
             finalArm: i, attempts: step + 1, verdict: 'empty', layer: 'transport', partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
           })
           res.writeHead(502); return res.end('upstream: ' + lastErr.message)
@@ -490,7 +608,10 @@ export function createDivertServer(cfg, opts = {}) {
       })
       if (ev.laziness?.lazy) say('PRECISION-LAZY arm=' + i + ' markers=' + ev.laziness.markers.slice(0, 2).join(','))
       if (ev.stalled) say('STALL arm=' + i + ' len=' + ev.visible.length)
-      if (ev.thinkAbort.abort) say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason)
+      const taInfo = ev.thinkAbort.abort ? thinkAbortDetail(ev) : null
+      if (ev.thinkAbort.abort) {
+        say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason + (taInfo.hit ? ' hit=' + JSON.stringify(taInfo.hit) : '') + (taInfo.excerpt ? ' excerpt=' + JSON.stringify(taInfo.excerpt) : ''))
+      }
       const rec = {
         arm: i, status: r.status, headers: r.headers, body: r.body,
         verdict: ev.verdict, hasDeliverable: ev.hasDeliverable, textLength: ev.textLength, verdictObj: ev.verdictObj,
@@ -505,7 +626,8 @@ export function createDivertServer(cfg, opts = {}) {
       })
 
       const more = step + 1 < order.length && (!deadline || Date.now() < deadline)
-      const willRetry = more && (shouldRetry(ev.verdict, {
+      const blockedRetryAllowed = ev.verdict !== 'blocked' || policy.retryOnBlocked
+      const willRetry = more && blockedRetryAllowed && (shouldRetry(ev.verdict, {
         textLength: ev.textLength, codeAsk: turnCtx.codeAsk, minChars,
         hasDeliverable: ev.hasDeliverable, weight: ev.verdictObj?.deliverable?.weight ?? 0,
       }) || Boolean(ev.laziness?.lazy))
@@ -515,6 +637,7 @@ export function createDivertServer(cfg, opts = {}) {
         verdict: ev.verdict, layer: ev.layer, gated: false,
         bytes: r.body ? r.body.length : 0,
         retryReason: willRetry ? (ev.thinkAbort.abort ? 'think_abort' : (ev.laziness?.lazy ? 'precision_lazy' : (ev.verdict === 'pass' ? 'thin' : ev.verdict))) : null,
+        ...(taInfo?.hit ? { thinkHit: taInfo.hit } : {}),
       })
       if (willRetry) {
         const why = ev.verdict === 'pass' ? 'thin' : ev.verdict

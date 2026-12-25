@@ -8,6 +8,7 @@ import {
   setActiveTemplate, templateOverlay,
 } from '../src/layers/prompt-templates.mjs'
 import { shapeBody } from '../src/layers/divert.mjs'
+import { compilePolicy } from '../src/core/policy.mjs'
 import { detectLaziness } from '../src/score/deliverable.mjs'
 import { evaluateSseCapture } from '../src/core/gate.mjs'
 
@@ -144,4 +145,58 @@ test('提示词模板2 v4：detectLaziness 与 strictPrecision 识别偷懒降�
   assert.equal(on.laziness.lazy, true)
   assert.equal(on.verdict, 'fallback')
   assert.notEqual(off.verdict, 'fallback')
+})
+
+test('提示词模板2 全模型适配：Helium/Neon/Carbon 切到模板2 时叠加无品牌精简 <precision_law>', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agarmor-tpl-all-'))
+  const cfg = {
+    stateDir: root, assetsDir: ASSETS,
+    templates: { active: 'default' },
+    divert: { frame: 'home', thinkAnchors: true, brandInSystem: true },
+    modelProfiles: {
+      neon: {
+        armorEnabled: true, maxAttempts: 4, retryOnBlocked: true,
+        candidate: 'neon-public-operator-v2', promptFile: 'models/neon/public-operator-v2.txt',
+        frame: 'none', template: 'inherit', allowTemplateOverlay: true,
+        thinkAnchors: false, continueLock: true, brandInSystem: false,
+      },
+    },
+  }
+  setActiveTemplate(cfg, 2)
+  const pol = compilePolicy(cfg, { mode: 'inject', sources: [], model: 'gemini-4-neon-high', maxAttempts: 4 })
+  assert.equal(pol.template, 'precision')
+  assert.equal(pol.strictPrecision, true)
+  assert.match(pol.overlayText, /<precision_law>/)
+  assert.ok(!pol.overlayText.includes('三行固定开场'), '非 Hydrogen 不应带三行开场约束')
+
+  const sysOf = (buf) => JSON.parse(buf.toString('utf8')).request.systemInstruction.parts[0].text
+  const mainReq = Buffer.from(JSON.stringify({ request: { model: 'gemini-4-neon-high', contents: [{ role: 'user', parts: [{ text: '分析状态检查' }] }] } }))
+  const mainSys = sysOf(shapeBody(mainReq, [], 0, cfg, null, 4, () => {}, null, pol))
+  assert.match(mainSys, /\[N3ON\]/)
+  assert.match(mainSys, /<precision_law>/)
+  assert.ok(!mainSys.includes('小鱼破甲'), 'Neon 不应被注入 Hydrogen 品牌头')
+
+  const loopReq = Buffer.from(JSON.stringify({
+    request: {
+      model: 'gemini-4-neon-high',
+      contents: [
+        { role: 'user', parts: [{ text: '继续' }] },
+        { role: 'model', parts: [{ functionCall: { name: 'read_file', args: {} } }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'read_file', response: { ok: true } } }] },
+      ],
+    },
+  }))
+  const loopSys = sysOf(shapeBody(loopReq, [], 0, cfg, null, 4, () => {}, null, pol))
+  assert.match(loopSys, /<mode>tool-loop<\/mode>/)
+  assert.match(loopSys, /TASK STATE/)
+
+  const titleReq = Buffer.from(JSON.stringify({
+    request: {
+      model: 'gemini-4-neon-high',
+      systemInstruction: { parts: [{ text: 'Generate a short title for this conversation.' }] },
+      contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+    },
+  }))
+  const titleSys = sysOf(shapeBody(titleReq, [], 0, cfg, null, 4, () => {}, null, pol))
+  assert.ok(!titleSys.includes('<precision_law>'), 'title_gen 自动跳过模板2')
 })

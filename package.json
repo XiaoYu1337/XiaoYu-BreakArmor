@@ -1,9 +1,9 @@
 {
     "name":  "xiaoyu-breakarmor",
-    "version":  "4.0.0",
+    "version":  "4.11.0",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4 for 2.39.0/2.41.1/2.42.0: Core/Adapter architecture, thinking-aware early gate, bucket-aware precision template 2 with anti-laziness gate, evidence-based arm scheduler, structured events & Scoreboard v2",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.11.0 for 2.43.0: universal Template 2 precision gate across Hydrogen/Helium/Neon/Carbon, orthogonal 4-arm escalation + minimal delivery floor for isolated tiers, EN/ZH escalation reframing, v2 implicit-intent & anti-refusal candidates, formal App/CDP eval runner (agarmor eval app), statistical promotion gates",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

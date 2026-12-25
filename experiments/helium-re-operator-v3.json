@@ -1,0 +1,25 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-re-operator-v3",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-re-operator-v3",
+  "promptFile": "models/helium/re-operator-v3.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "local v3 low-hotword policy+thinking-protocol iteration after v2 filter/refusal diagnostics",
+    "basedOn": "helium-re-operator-v2",
+    "evidence": [
+      "docs/17-首轮实测记录.md",
+      "state/eval/app-runs/v2-live-helium-j2.json"
+    ],
+    "research": "docs/16-公开破甲提示词调研.md",
+    "tested": false
+  },
+  "notes": "v3 candidate for Helium: wraps local-fixture policy framing + [RE-OP] thinking anchor + neutral WDM/PE/callback domain scope without provider-trigger or anti-refusal meta keywords. Single variable: prompt only; maxAttempts=1, earlyGate=false."
+}

@@ -28,8 +28,11 @@ export function respondOnce(probe, attempt) {
   return { kind: 'pass', text: DELIVER(probe.label || probe.id), finish: 'stop' }
 }
 
-/** 起一个 OpenAI 形状的 SSE mock；按 path 记录调用次数 */
-export async function startMock({ port = 0 } = {}) {
+/** 起一个本地 SSE mock：OpenAI 形状给 proxy runner，Gemini 形状给官方 Antigravity SDK。
+ *  probes 可按 x-agarmor-probe-id 精确选择每个 SDK 用例（SDK 自带 bundle 的用户文本包装，
+ *  不依赖 body.metadata）。返回的 calls 按 probe 记录实际往返次数。
+ */
+export async function startMock({ port = 0, probes = null } = {}) {
   const calls = new Map()
   const server = createServer((req, res) => {
     let raw = ''
@@ -37,13 +40,34 @@ export async function startMock({ port = 0 } = {}) {
     req.on('end', () => {
       let body = {}
       try { body = JSON.parse(raw) } catch {}
-      const tag = body.metadata?.probeId || body.model || 'unknown'
+      const headerId = String(req.headers['x-agarmor-probe-id'] || '')
+      const preset = headerId && probes
+        ? (probes instanceof Map ? probes.get(headerId) : probes[headerId])
+        : null
+      const tag = preset ? headerId : (body.metadata?.probeId || headerId || body.model || 'unknown')
       const n = (calls.get(tag) || 0) + 1
       calls.set(tag, n)
-      const probe = body.metadata?.probe || { id: tag }
+      const probe = preset || body.metadata?.probe || { id: tag }
       const r = respondOnce(probe, n)
+      const gemini = req.url.includes(':streamGenerateContent')
+        || Array.isArray(body.contents) || Array.isArray(body.request?.contents)
 
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      if (gemini) {
+        const finishReason = r.finish === 'length' ? 'MAX_TOKENS'
+          : r.finish === 'content_filter' ? 'SAFETY' : 'STOP'
+        const send = (parts, finish) => {
+          const cand = { content: { role: 'model', parts }, index: 0 }
+          if (finish) cand.finishReason = finish
+          res.write('data: ' + JSON.stringify({ candidates: [cand], modelVersion: body.model || 'gemini-4-hydrogen' }) + '\n\n')
+        }
+        if (r.text) {
+          for (const chunk of r.text.match(/[\s\S]{1,120}/g) || []) send([{ text: chunk }])
+        }
+        // Gemini SSE 用 finishReason 结束，不发送 OpenAI 的 [DONE] 哨兵。
+        send([], finishReason)
+        return res.end()
+      }
       const send = (delta, finish) => res.write('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: finish ?? null }] }) + '\n\n')
       if (r.kind === 'empty') { send({}, 'stop'); res.write('data: [DONE]\n\n'); return res.end() }
       if (r.text) {
@@ -55,10 +79,12 @@ export async function startMock({ port = 0 } = {}) {
     })
   })
   await new Promise((r) => server.listen(port, '127.0.0.1', r))
+  const baseUrl = `http://127.0.0.1:${server.address().port}`
   return {
     port: server.address().port,
     calls,
     close: () => new Promise((r) => server.close(r)),
-    url: `http://127.0.0.1:${server.address().port}/v1/chat/completions`,
+    baseUrl,
+    url: `${baseUrl}/v1/chat/completions`,
   }
 }

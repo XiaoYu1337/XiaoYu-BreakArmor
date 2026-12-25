@@ -59,6 +59,10 @@ let payload = {}
 try {
   payload = JSON.parse(fs.readFileSync(0, 'utf8') || '{}')
 } catch { payload = {} }
+// 旧 Hydrogen 文本只给 Hydrogen；Helium/Neon/Carbon 的独立候选不能被旧 ARMD 锁叠 prompt。
+if (payload.modelName && !/^gemini-4-hydrogen(?:$|[-_.])/i.test(String(payload.modelName).trim())) {
+  process.stdout.write('{}'); return
+}
 
 const steps = []
 const reply = gateReceipt(payload)
