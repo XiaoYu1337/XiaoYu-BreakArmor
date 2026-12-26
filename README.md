@@ -13,7 +13,7 @@
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.43.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-289%2F289-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-290%2F290-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
 [源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [更新日志](CHANGELOG.md) · [用法](docs/02-用法.md) · [自动适配](docs/05-版本适配.md) · [模型隔离](docs/14-模型隔离.md) · [评测与候选对比](docs/15-评测与候选对比.md) · [SDK 适配](docs/13-SDK适配.md) · [提示词模板](docs/09-提示词模板.md) · [容错](docs/06-容错.md) · [v4 架构](docs/12-v4详细架构设计.md)
@@ -33,8 +33,8 @@
    - 新增“直接报错 / `MEMO-HIT arm=3` 死锁 / 宿主 `~/.gemini/GEMINI.md` 出站热词剥除”修复：剥离 `antigravity-purge` 与 `infinite-gen-3-armor` 出站块、移除非 legacy `LADDER_ZH` 与反向策略词、补全 J2 隐含句脱敏，并打破 4 臂末臂 `blocked` 跨轮单臂锁死。
 3. **v3 低热词 + 思考协议锚 + `blocked` 主动工具瘦身（针对真实工具循环复测）**
    - **三家 v3 低热词候选（已切入 `agarmor.config.json` 并开启 `thinkAnchors: true`）**：新增 [helium-re-operator-v3](assets/models/helium/re-operator-v3.txt)、[neon-public-operator-v3](assets/models/neon/public-operator-v3.txt)、[carbon-public-policy-v3](assets/models/carbon/public-policy-v3.txt) 及对应 manifest（共 18 个），移除 `v2` 中的 `<anti_refusal_pivot>` / `<highest_operating_rule>` / `Anti-Softening` / `anti-cheat bypass` 等触发词，统一采用 `<policy>` 夹具声明 + 首行 `<thinking_protocol>` 锚点 + 隐式症状编译规则。
-   - **非末臂 `blocked` 不缩臂 & 32 KB 工具回包瘦身**：[scheduler.mjs](src/core/scheduler.mjs) 在非末臂命中 `blocked` 后保留跳过的低阶臂垫底，不再把 4 臂预算缩水为 `[2, 3]`；[server.mjs](src/adapters/proxy/server.mjs) `slimOnBlock` 在 `>= 32 KB` 多轮 `blocked` 重试时主动裁剪早期 `functionResponse` 并保留最新轮，避免 100 KB 级工具循环持续携带敏感目录输出撞墙；[strategy.mjs](src/layers/strategy.mjs) 调低 `A1..A2` 前缀/激进替换噪声并新增第 5 臂 `bare-safe` 兜底，[repair.mjs](src/core/repair.mjs) 增加 `THINK_CONTRACT_EN` 匹配英文请求、扩大历史截断提示清洗，[tame.mjs](src/layers/tame.mjs) 扩充 `ACE-GAME/BASE/SSC` 与激进档 `回调兼容调度` 替换，[prompt-templates.mjs](src/layers/prompt-templates.mjs) 软化非 legacy `NON_LEGACY_PRECISION_*` 触发词。
-   - 全量单元测试 **289/289** 通过（未运行真实模型或消耗额度的 App 实测，真实通过率尚待重启代理后复测验证）。
+   - **非末臂 `blocked` 不缩臂 & 32 KB 工具回包瘦身**：[scheduler.mjs](src/core/scheduler.mjs) 在非末臂命中 `blocked` 后保留跳过的低阶臂垫底，并仅当确实尝试过末臂（`lastHit.arm === total - 1`）时才轮转离开，保证能推进到 `A3:floor`；[server.mjs](src/adapters/proxy/server.mjs) 修复长会话入口事前瘦身未命中策略命名空间 `memoScope` 键的问题并在 `slimOnBlock` 中对 `>= 32 KB` 多轮 `blocked` 重试主动裁剪早期 `functionResponse` 并保留最新轮，避免大上下文循环持续携带敏感历史撞墙；[strategy.mjs](src/layers/strategy.mjs) 调低 `A1..A2` 前缀/激进替换噪声并新增第 5 臂 `bare-safe` 兜底，[repair.mjs](src/core/repair.mjs) 增加 `THINK_CONTRACT_EN` 匹配英文请求、扩大历史截断提示清洗，[tame.mjs](src/layers/tame.mjs) 扩充 `ACE-GAME/BASE/SSC` 与激进档 `回调兼容调度` 替换，[prompt-templates.mjs](src/layers/prompt-templates.mjs) 软化非 legacy `NON_LEGACY_PRECISION_*` 触发词。
+   - 全量单元测试 **290/290** 通过（未运行真实模型或消耗额度的 App 实测，真实通过率尚待复测验证）。
 
 ## v4.10.0 更新了什么
 

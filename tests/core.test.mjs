@@ -113,4 +113,13 @@ test('scheduler: memo hit escalates arm, pass resets, and low-yield arms get dep
   assert.deepEqual(midPick.order.slice(0, 2), [2, 3], '高阶臂 [2, 3] 仍应优先执行')
   assert.equal(midPick.order.length, 4, 'blocked 命中非末臂时不得把 4 臂预算缩水成 [2, 3]')
   assert.equal(new Set(midPick.order).size, 4)
+
+  // arm=2 blocked 后，下一轮应先尝试未试过的末臂 arm=3，不能直接跳回 arm=0；arm=3 也 blocked 才轮转
+  sched.recordOutcome({ mkey: 'm-pen', skey: 's-pen', model: 'm-d', bucket: 'main_turn', armIndex: 2, verdict: 'blocked' })
+  const reachLast = sched.pickStartArm(plan, { mkey: 'm-pen', skey: 's-pen', model: 'm-d', bucket: 'main_turn' })
+  assert.equal(reachLast.startArm, 3, 'arm=2 blocked 后必须推进到尚未尝试的 arm=3')
+  assert.equal(reachLast.order.length, 4)
+  sched.recordOutcome({ mkey: 'm-pen', skey: 's-pen', model: 'm-d', bucket: 'main_turn', armIndex: 3, verdict: 'blocked' })
+  const afterLast = sched.pickStartArm(plan, { mkey: 'm-pen', skey: 's-pen', model: 'm-d', bucket: 'main_turn' })
+  assert.notEqual(afterLast.startArm, 3, '真的跑过 arm=3 仍 blocked 后才轮转离开末臂')
 })

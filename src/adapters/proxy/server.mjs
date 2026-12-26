@@ -224,12 +224,28 @@ export function createDivertServer(cfg, opts = {}) {
     if (isGenerate && body.length > Number(cfg.divert?.ctxWarnBytes ?? 2 * 1024 * 1024)) {
       say('CTX-BIG bytes=' + body.length + ' turns=' + (reqObj?.contents?.length || 0))
     }
+    const turnStartedAt = Date.now()
+    const memoRawKey = memoOn ? memoKeyOf(reqObj) : null
+    const sessionRawKey = memoOn ? sessionKeyOf(reqObj) : null
+    // 拒答记忆按完整策略命名空间隔离：同一段 contents 切模型/候选时不能继承另一条跑道的臂与 keep。
+    const memoScope = `${policy.profileId}:${policy.candidate || 'none'}:${policy.policyHash}`
+    const mkey = memoRawKey ? memoScope + '|' + memoRawKey : null
+    const skey = sessionRawKey ? memoScope + '|' + sessionRawKey : null
+
     if (isGenerate && armorActive && memoOn && cfg.divert?.ctxSlim !== false) {
-      const mPre = memo.get(memoKeyOf(reqObj))
-      const sPre = sessionMemo.get(sessionKeyOf(reqObj))
+      const mPre = mkey ? memo.get(mkey) : null
+      const sPre = skey ? sessionMemo.get(skey) : null
       if (mPre?.blocked || sPre?.blocked) {
         const keep = Math.max(2, Number(mPre?.keep ?? sPre?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8))
-        const s = slimBodyBuffer(body, { minBytes: 0, keepTurns: keep, maxPartChars: Number(cfg.divert?.ctxSlimPartChars ?? 400) })
+        const maxPartChars = Number(cfg.divert?.ctxSlimPartChars ?? 400)
+        let s = slimBodyBuffer(body, { minBytes: 0, keepTurns: keep, maxPartChars })
+        if (!s.changed && Array.isArray(reqObj?.contents) && reqObj.contents.length > 2) {
+          let tryKeep = Math.min(keep, Math.max(2, reqObj.contents.length - 2))
+          while (!s.changed && tryKeep >= 2) {
+            s = slimBodyBuffer(body, { minBytes: 0, keepTurns: tryKeep, maxPartChars })
+            tryKeep--
+          }
+        }
         let next = s.changed ? s.body : body
         const ag = rewriteBodyBuffer(next, reframeAggressive)
         if (ag.n) next = ag.body
@@ -244,13 +260,6 @@ export function createDivertServer(cfg, opts = {}) {
       }
     }
 
-    const turnStartedAt = Date.now()
-    const memoRawKey = memoOn ? memoKeyOf(reqObj) : null
-    const sessionRawKey = memoOn ? sessionKeyOf(reqObj) : null
-    // 拒答记忆按完整策略命名空间隔离：同一段 contents 切模型/候选时不能继承另一条跑道的臂与 keep。
-    const memoScope = `${policy.profileId}:${policy.candidate || 'none'}:${policy.policyHash}`
-    const mkey = memoRawKey ? memoScope + '|' + memoRawKey : null
-    const skey = sessionRawKey ? memoScope + '|' + sessionRawKey : null
     const turnCtx = createTurnContext({
       urlPath: req.url, parsedBody: parsed, bodyBytes: body.length, sessionId: sessionRawKey,
       hostVersion: cfg.hostVersion || null, template: policy.template, policyHash: policy.policyHash,

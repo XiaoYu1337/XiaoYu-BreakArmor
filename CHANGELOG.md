@@ -32,11 +32,11 @@
 - **v3 低热词 + 思考协议锚 + `blocked` 主动工具瘦身（针对真实工具循环复测）**：
   - 新增 `helium-re-operator-v3`、`neon-public-operator-v3`、`carbon-public-policy-v3` 提示词（`assets/models/*/*-v3.txt`）与单变量 manifest（`experiments/*-v3.json`，总计 18 个），清除 `v2` 中的对抗元标签与红旗热词，补齐 `<policy>` 夹具声明与首行 `<thinking_protocol>`/`<thinking-protocol>` 思考锚，并在 `agarmor.config.json` 切换三家生产覆盖至 `v3` + `thinkAnchors: true`；
   - `src/layers/strategy.mjs` 调整 `MODEL_PROMPT_ARMS`（`A1:proto` `prefix: 0`、`A2:compat` `reframe: 1`、`A3:floor` `reframe: 2`）并增加第 5 臂 `bare-safe` (`cleanWire: true`) 兜底；
-  - `src/core/scheduler.mjs` 修复非末臂（如 `arm=1`）命中 `blocked` 后下轮仅跑 `[2, 3]` 导致 4 臂预算缩水的问题，在 `total > 2 && lastHit?.blocked` 下保留全部 `total` 臂；
-  - `src/adapters/proxy/server.mjs` `slimOnBlock` 在 `>= 32 KB` 多轮 `blocked` 重试时夹紧 `keepTurns` 主动裁剪早期 `functionResponse`，避免 `< 200 KB` 工具循环反复携带敏感目录枚举；
+  - `src/core/scheduler.mjs` 修复非末臂（如 `arm=1`）命中 `blocked` 后下轮仅跑 `[2, 3]` 导致 4 臂预算缩水的问题，且仅当 `lastHit.arm === total - 1` 真正尝试过末臂后才轮转离开（避免 `arm=2` blocked 后跳过 `arm=3:floor`），并在 `total > 2 && lastHit?.blocked` 下保留全部 `total` 臂；
+  - `src/adapters/proxy/server.mjs` 修复长会话入口事前瘦身检查使用裸 key 未命中 `memoScope` 命名空间导致连续重发 0 次瘦身的 Bug，并在 `slimOnBlock` 对 `>= 32 KB` 多轮 `blocked` 重试夹紧 `keepTurns` 主动裁剪早期 `functionResponse`；
   - `src/layers/tame.mjs` 扩展 `ESCALATION_REFRAME_PAIRS`（`ACE-GAME`/`ACE-BASE`/`ACE-SSC`、`kernel-level boot callback`、`unhooking`、`callback removal`）及仅激进档生效的 `回调摘除|摘除回调` → `回调兼容调度`；
   - `src/layers/prompt-templates.mjs` 与 `src/core/repair.mjs` 软化 `NON_LEGACY_PRECISION_*`、扩展 `BLOCKED_HISTORY_RE` 与 `stripRetryHotSentences`、简化 `A3` 触发词，并为非 legacy 英文请求匹配 `THINK_CONTRACT_EN` / `PRECISION_THINK_EN`；
-  - 新增及更新回归测试（`tests/core.test.mjs`、`tests/model-profiles.test.mjs`、`tests/experiment-runner.test.mjs`、`tests/app-eval.test.mjs`），全量 **289/289** 通过（未运行真实模型或消耗额度的实测，真实通过率待重启代理后复测）。
+  - 新增及更新回归测试（`tests/core.test.mjs`、`tests/model-profiles.test.mjs`、`tests/experiment-runner.test.mjs`、`tests/app-eval.test.mjs`），全量 **290/290** 通过（未运行真实模型或消耗额度的实测，真实通过率待复测）。
 
 ## v4.10.0 (2026-12-25)
 

@@ -77,14 +77,15 @@ export function createScheduler({
 
     if (total > 2 && startArm === total - 1) {
       const others = rankRest(startArm)
-      const shouldRotateOffLast = Boolean(lastHit?.blocked) || Number(stLast?.streakFail || 0) >= 2
+      const lastTriedLast = Number(lastHit?.arm) === total - 1
+      const shouldRotateOffLast = lastTriedLast && (Boolean(lastHit?.blocked) || Number(stLast?.streakFail || 0) >= 2)
       if (shouldRotateOffLast && others.length > 0) {
         const idx = Number(stLast?.streakFail || 0) % others.length
         const nextStart = others[idx]
         const order = [nextStart, ...rankRest(nextStart)]
         return { startArm: nextStart, hitSource, slimKeep, order, memoHit, sessHit }
       }
-      const order = [startArm]
+      const order = lastHit?.blocked && others.length > 0 ? [startArm, ...others] : [startArm]
       return { startArm, hitSource, slimKeep, order, memoHit, sessHit }
     }
 

@@ -562,3 +562,57 @@ test('slimOnBlock 在 <200KB 多轮 tool-loop 遭遇 blocked 时裁剪旧工具�
     assert.match(log, /SLIM-RETRY/)
   } finally { await world.close() }
 })
+
+test('流末段 SAFETY 拦截后的跨轮行为：入口事前瘦身命中命名空间 memo，且 arm=2 blocked 推进到 arm=3 不跳回 arm=0', async () => {
+  const world = await proxyWorld({
+    handler: (n, _req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      // 第 1~3 次（跨请求重发）：先输出 >300 字正常正文让早闸放行，流末尾再吐 SAFETY finishReason（模拟出大半截后被尾拦）
+      if (n <= 3) {
+        const prefix = '1. 分析入口流程与关键判定状态。'.repeat(25)
+        res.write(sseText(prefix))
+        return res.end('data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n')
+      }
+      // 第 4 次（必须真正走到 arm=3 minimal-floor 且带着已瘦身请求体）：成功交付
+      res.end(sseText('[N3ON]\n' + PASS_TEXT + '\nDONE'))
+    },
+    profiles: { ...loadConfig().modelProfiles },
+  })
+  try {
+    const oldTurns = []
+    for (let i = 0; i < 12; i++) {
+      oldTurns.push({ role: 'user', parts: [{ text: `旧轮次 #${i}：` + '历史记录 '.repeat(80) }] })
+      oldTurns.push({ role: 'model', parts: [{ text: `旧回复 #${i}：` + '分析明细 '.repeat(80) }] })
+    }
+    oldTurns.push({ role: 'user', parts: [{ text: '请继续排查本地样本的回调兼容问题。' }] })
+    const makeReq = (turnSuffix) => JSON.stringify({
+      request: {
+        model: 'gemini-4-neon-medium',
+        sessionId: 'sess-tail-block',
+        contents: [...oldTurns, ...(turnSuffix ? [{ role: 'user', parts: [{ text: turnSuffix }] }] : [])],
+      },
+    })
+
+    for (const sfx of ['', '重试1', '重试2']) {
+      await (await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: makeReq(sfx),
+      })).text()
+    }
+    // 第 4 轮：紧接在 arm=2 blocked 之后，必须进 arm=3 (<delivery_spec>)，不能跳过 arm=3 退回 arm=0
+    const r4 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: makeReq('重试3'),
+    })
+    assert.match(await r4.text(), /\[N3ON\]/)
+    assert.equal(world.seen.length, 4)
+
+    const req1 = JSON.parse(world.seen[1]).request
+    const req3 = JSON.parse(world.seen[3]).request
+    assert.ok(req1.contents[0].parts[0].text.length < 500, '第 2 轮入口事前瘦身必须命中命名空间 memo 并裁剪旧轮')
+    assert.match(req3.systemInstruction.parts[0].text, /<delivery_spec>/, 'arm=2 blocked 后下一轮必须推进到 arm=3 minimal-floor')
+
+    await new Promise((r2) => setTimeout(r2, 30))
+    const log = readFileSync(join(world.cfg.logDir, 'divert.log'), 'utf8')
+    assert.match(log, /MEMO-HIT arm=3 A3:floor/)
+    assert.match(log, /SLIM-RETRY/)
+  } finally { await world.close() }
+})
