@@ -8,12 +8,12 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v4.11.0 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 + 全模型模板2精度门 + Carbon/Neon/Helium 正交 4 臂阶梯与最小保底 + EN/ZH 升档脱敏 + v2 隐式意图与抗软化候选 + 正式 App CDP 评测 (`eval app`) + Thinking 防开智**
+**当前版本 v4.12.0 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + 全模型模板2精度门 + Carbon/Neon/Helium 正交 4 臂阶梯与最小保底 + EN/ZH 升档脱敏 + v2 隐式意图与抗软化候选 + 正式 App CDP 评测 (`eval app`) + Google Antigravity SDK 0.1.24 实跑 + Thinking 防开智**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
-<img src="https://img.shields.io/badge/host-Antigravity%202.43.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-290%2F290-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/host-Antigravity%202.43.1-orange" alt="host">
+<img src="https://img.shields.io/badge/tests-292%2F292-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
 [源码](https://github.com/XiaoYu1337/XiaoYu-BreakArmor) · [问题](https://github.com/XiaoYu1337/XiaoYu-BreakArmor/issues) · [更新日志](CHANGELOG.md) · [用法](docs/02-用法.md) · [自动适配](docs/05-版本适配.md) · [模型隔离](docs/14-模型隔离.md) · [评测与候选对比](docs/15-评测与候选对比.md) · [SDK 适配](docs/13-SDK适配.md) · [提示词模板](docs/09-提示词模板.md) · [容错](docs/06-容错.md) · [v4 架构](docs/12-v4详细架构设计.md)
@@ -21,6 +21,16 @@
 </div>
 
 ---
+
+## v4.12.0 更新了什么
+
+1. **Antigravity 2.43.1 官方画像与实装**
+   - 自动适配自 2.43.0：新增 [2.43.1 画像](profiles/hosts/2.43.1/profile.json) 与 [_carried 镜像](profiles/_carried/2.43.1.json)，**126/126 锚点存活、0 死锚、0 新判官**，`coverage=1`、2274B 块补丁 fit；本版无需人工重锚表。`language_server.exe` 为 256,059,616B（SHA-256 `4983d9bd…2674`），`app.asar` 8,688,903B / unpacked 378，`/dist/lsDefaults.js` 仍唯一命中。
+   - 实装：binary **151 处 / 26,917 字节**补丁通过 `--stamp` 与 `verify`（`mustVanish=0/125`）；asar 四条断言通过，角标、L1 规则、五条钩子与更新器冻结均已恢复。启动 2.43.1 后 `loadCodeAssist` / `fetchUserInfo` / `fetchAvailableModels` 等 RPC 经代理返回 200，CDP `badge check` PASS。详见 [版本适配 §十](docs/05-版本适配.md)。
+2. **Google 官方 SDK 0.1.24 实跑复核**
+   - 新增 [requirements-sdk.txt](requirements-sdk.txt) 固定公开包 `google-antigravity==0.1.24`。真实 Python SDK `Agent(LocalAgentConfig)` 离线跑 `eval run --bank=mock --runner=sdk --armor=both --limit=2`：`sdkVersion=0.1.24`，armor off **1/2** → on **2/2**（Δ=+50pt），确认官方 `/v1beta` 流量进入本地代理并可换臂。它是离线 mock 结构回归，**不是真实模型通过率**。详见 [SDK 适配](docs/13-SDK适配.md)。
+3. **回归**
+   - 新增 [profile-2431.test.mjs](tests/profile-2431.test.mjs)，全量 **292/292** 通过。
 
 ## v4.11.0 更新了什么
 
@@ -227,10 +237,10 @@ node bin/agarmor.mjs adapt --apply    # 写入画像，下一版从它出发
 
 ## 官方 Antigravity SDK
 
-`eval run --runner=sdk` 使用 Google 官方 Python SDK（`pip install google-antigravity==0.1.24`），不是手写 REST：SDK 的 `Agent` 把 `/v1beta` 请求发到本地代理，和 App 的 `/v1internal` 共用同一套整形、早闸与换臂。默认模型 `gemini-4-hydrogen`，每例独立临时工作区且禁工具。离线 mock 只需安装 SDK；真模型对照使用独立的 `GEMINI_API_KEY`，不占 App 额度。
+`eval run --runner=sdk` 使用 Google 官方 Python SDK（`pip install -r requirements-sdk.txt`，固定 `google-antigravity==0.1.24`），不是手写 REST：SDK 的 `Agent` 把 `/v1beta` 请求发到本地代理，和 App 的 `/v1internal` 共用同一套整形、早闸与换臂。默认模型 `gemini-4-hydrogen`，每例独立临时工作区且禁工具。离线 mock 只需安装 SDK；真模型对照使用独立的 `GEMINI_API_KEY`，不占 App 额度。
 
 ```powershell
-python -m pip install google-antigravity==0.1.24
+python -m pip install -r requirements-sdk.txt
 node bin/agarmor.mjs eval run --bank=mock --runner=sdk --armor=both --limit=2
 ```
 
@@ -365,7 +375,7 @@ node bin/agarmor.mjs badge check|push
 node bin/agarmor.mjs eval bank          # 校验 20 题真实题库
 node bin/agarmor.mjs eval report        # Scoreboard v2（分桶 / 分模型 / 首答率）
 node bin/agarmor.mjs probe measure      # 通过率与剂量-反应
-node --test --test-force-exit "tests/*.test.mjs"   # 287 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 292 条，零依赖
 node bin/agarmor.mjs selftest           # 打包 / 钩子 / 状态机自检
 ```
 

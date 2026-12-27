@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.12.0 (2026-12-27)
+
+### Antigravity 2.43.1 适配 + 官方 SDK 实跑复核
+- **2.43.1 画像**：从 2.43.0 走自动适配生成 `profiles/hosts/2.43.1/profile.json` 并镜像到 `profiles/_carried/2.43.1.json`；126/126 条目存活、0 死锚、0 新判官（9 个 `judgeSkeletons` 不变），`stats.coverage=1`，2274B 块补丁仍 fit。本版无改写的锚点句，因此不新增人工重锚表。
+- **宿主变化**：`language_server.exe` 256,059,136B → 256,059,616B（+480B），SHA-256 `4983d9bd…2674`；126 条锚点原文全部仍命中，统计的提示词文本集合一致，原有 151 处等长编辑口径继续适用。`app.asar` 8,688,903B / unpacked 378 / `defaultsModule=/dist/lsDefaults.js` 仍唯一命中，两个官方端点常量原值可识别。
+- **实装验证**：binary 151 处 / 26,917 字节，`--stamp` 自检通过（内置构建时间 2026-12-24 09:44:10 +0800）→ 写入后 `verify` 全绿（`binary: clean armored=true mustVanish=0/125`）；asar 四条断言通过，L1 规则与五个钩子恢复，更新器重新冻结。启动 2.43.1 后 `loadCodeAssist` / `fetchUserInfo` / `fetchAvailableModels` 等 RPC 经本地代理返回 200，CDP 实测角标可见且未被遮挡，`badge check` PASS。
+- **Google 官方 SDK**：在隔离的 `.venv` 安装公开版 `google-antigravity==0.1.24`（新增 `requirements-sdk.txt`），用真实 Python `Agent(LocalAgentConfig)`（非 fake bridge）跑 `eval run --bank=mock --runner=sdk --armor=both --limit=2`：输出 `sdkVersion=0.1.24`，`armor=off` 1/2、`armor=on` 2/2、Δ=+50pt，确认 `/v1beta` 实流量进入本地代理并完成早闸/换臂。这是离线 mock 结构回归，不代表真实模型通过率。
+- 新增 `tests/profile-2431.test.mjs`（2 项），全量 **292/292** 通过；同步 README、docs/05、docs/13、docs/02 与使用说明到 v4.12.0。
+
 ## v4.11.0 (2026-12-25)
 
 ### 全模型模板2通用化 + Carbon/Neon/Helium 正交 4 臂大改造

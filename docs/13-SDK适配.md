@@ -54,7 +54,7 @@ agarmor eval run --runner=sdk
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install google-antigravity==0.1.24
+.\.venv\Scripts\python.exe -m pip install -r requirements-sdk.txt
 
 # 方式一：环境变量指定 SDK 的 Python
 $env:AGARMOR_SDK_PYTHON = "$PWD\.venv\Scripts\python.exe"
@@ -76,6 +76,25 @@ node bin/agarmor.mjs eval run --bank=real --runner=sdk --armor=both `
 Claude 默认 passthrough（`--armor=on` 也不会注入）。要评测 Helium 等候选，先按
 [模型隔离](14-模型隔离.md) 单独启用并指定 `promptFile` 或画像 flags，再运行上面命令；
 用 `--model=gemini-helium-xhigh` 等选择目标模型。
+
+## 2.43.1 实跑记录（2026-12-27）
+
+- 在仓库隔离的 `.venv` 安装公开版 `google-antigravity==0.1.24`（依赖清单见
+  [requirements-sdk.txt](../requirements-sdk.txt)），运行真实 Python `Agent(LocalAgentConfig)`
+  桥接，不是 `tests/sdk-runner.test.mjs` 的 fake bridge，也不需要 Gemini API key：
+
+  ```powershell
+  $env:AGARMOR_SDK_PYTHON = "$PWD\.venv\Scripts\python.exe"
+  node bin/agarmor.mjs eval run --bank=mock --runner=sdk --armor=both --limit=2
+  ```
+
+- 结果：输出 `runner=sdk`、`sdkVersion=0.1.24`；`armor=off` 为 **1/2**（P1 pass、P2
+  refusal），`armor=on` 为 **2/2**（P1/P2 均 pass），`deltaPassRate=0.5`。两份结果都带
+  `sdk:true`、`stopReason:"UNSPECIFIED"`、`status:200`，证明 SDK 实际生成的
+  `/v1beta/models/gemini-4-hydrogen:streamGenerateContent` 请求进入了本地代理的模型车道，
+  并在 P2 的 mock 拒答上完成换臂重抽。
+- 这是离线、确定性的结构回归，只证明官方 SDK 0.1.24 的客户端接线与适配后的宿主链路；
+  **不是**真实模型通过率，也不等于 2.43.1 App 内所有题都已实测。
 
 ## 边界
 
