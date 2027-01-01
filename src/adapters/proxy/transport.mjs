@@ -3,6 +3,7 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { URL } from 'node:url'
 import { tunnelViaProxy } from '../../layers/egress.mjs'
+import { createSseSafetyStripper } from '../../core/gate.mjs'
 
 export const HOP = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'accept-encoding'])
 export const RES_DROP = new Set(['content-length', 'transfer-encoding', 'connection'])
@@ -92,16 +93,17 @@ export function forward(urlStr, method, headers, body, timeoutMs = 300000, egres
   })
 }
 
-export async function pipeForward(urlStr, method, headers, body, res, { timeoutMs = 300000, idleTimeoutMs = 0, egress = null, capture = 0, gate = null } = {}) {
+export async function pipeForward(urlStr, method, headers, body, res, { timeoutMs = 300000, idleTimeoutMs = 0, egress = null, capture = 0, gate = null, stripSafetyTail = false } = {}) {
   const u = new URL(urlStr)
+  const safetyStripper = stripSafetyTail ? createSseSafetyStripper() : null
   const keep = Math.max(0, Number(capture) || 0)
   let gateCfg = gate && typeof gate.decide === 'function' ? gate : null
   let head = ''
   let tail = ''
   let bytes = 0
   const mark = (chunk) => {
-    if (!keep) return
     bytes += chunk.length
+    if (!keep) return
     const s = chunk.toString('utf8')
     if (head.length < keep) head = (head + s).slice(0, keep)
     tail = (tail + s).slice(-keep)
@@ -137,12 +139,25 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
         else res.destroy()
       } catch {}
     }
-    const endDown = () => { try { if (!res.writableEnded) res.end() } catch {} }
+    const endDown = () => {
+      try {
+        if (!res.writableEnded) {
+          if (safetyStripper) { const rest = safetyStripper.end(); if (rest.length) res.write(rest) }
+          res.end()
+        }
+      } catch {}
+    }
     const flushHeld = () => {
       if (flushed) return
       flushed = true
       try { if (!res.headersSent) res.writeHead(upStatus || 200, respHeaders(upHeaders)) } catch {}
-      if (held.length) { try { res.write(Buffer.concat(held)) } catch {} }
+      if (held.length) {
+        try {
+          const all = Buffer.concat(held)
+          const out = safetyStripper ? safetyStripper.push(all) : all
+          if (out.length) res.write(out)
+        } catch {}
+      }
       held = []
       heldBytes = 0
     }
@@ -158,7 +173,10 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
     const gateRetry = (why) => {
       if (settled) return
       try { req.destroy(new Error('gate-retry')) } catch {}
-      done(resolve, snap(upStatus || 0, { retry: true, gated: true, gate: why || 'refusal' }))
+      const all = held.length ? Buffer.concat(held) : Buffer.alloc(0)
+      // gateRetry 可能发生在 flushHeld() 之前，把未发送的 held 缓冲一并存进 head/tail 供 salvage 判定
+      const extra = { retry: true, gated: true, gate: why || 'refusal', heldRaw: all }
+      done(resolve, snap(upStatus || 0, extra))
     }
     const failUpstream = (e, label) => {
       if (settled) return
@@ -201,13 +219,27 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       if (gateCfg && upStatus >= 400) gateCfg = null
       if (!gateCfg) {
         if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
-        up.pipe(res)
+        if (!safetyStripper) up.pipe(res)
       }
       up.on('data', (chunk) => {
         bumpIdle(); mark(chunk)
-        if (!gateCfg) return
+        if (!gateCfg) {
+          if (safetyStripper && upStatus < 400) {
+            const out = safetyStripper.push(chunk)
+            if (out.length) try { res.write(out) } catch {}
+          } else if (safetyStripper && upStatus >= 400) {
+            try { res.write(chunk) } catch {}
+          }
+          return
+        }
         if (settled) return
-        if (flushed) { try { res.write(chunk) } catch {} ; return }
+        if (flushed) {
+          try {
+            const out = safetyStripper ? safetyStripper.push(chunk) : chunk
+            if (out.length) res.write(out)
+          } catch {}
+          return
+        }
         held.push(chunk); heldBytes += chunk.length
         if (!firstAt) firstAt = Date.now()
         const action = decideNow()
@@ -225,6 +257,12 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
           flushHeld()
         }
         if (gateCfg) endDown()
+        else if (safetyStripper && !res.writableEnded) {
+          try {
+            if (upStatus < 400) { const rest = safetyStripper.end(); if (rest.length) res.write(rest) }
+            res.end()
+          } catch {}
+        }
         done(resolve, snap(up.statusCode, gateCfg ? { gated: true, flushed: true } : {}))
       })
       up.on('error', (e) => failUpstream(e, e?.message || 'upstream-error'))

@@ -577,57 +577,50 @@ test('slimOnBlock 在 <200KB 多轮 tool-loop 遭遇 blocked 时裁剪旧工具�
   } finally { await world.close() }
 })
 
-test('流末段 SAFETY 拦截后的跨轮行为：入口事前瘦身命中命名空间 memo，且 arm=2 blocked 推进到 arm=3 不跳回 arm=0', async () => {
+test('流末段 SAFETY 拦截后的跨轮行为：前面已流出实质代码的正文在门内直接剥离 SAFETY 尾帧保留，绝不触发无效整篇重抽；无代码纯短文本才继续升臂推进', async () => {
+  const codePrefix = '# 入口与分支定位结果\n\n1. 已定位 `CHECK_FN` 偏移\n2. 以下为隔离测试脚本\n\n```python\ndef verify_branch(buf):\n    return buf[:16]\n' + '代码细节说明。'.repeat(30) + '\n```\n'
   const world = await proxyWorld({
     handler: (n, _req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
-      // 第 1~3 次（跨请求重发）：先输出 >300 字正常正文让早闸放行，流末尾再吐 SAFETY finishReason（模拟出大半截后被尾拦）
-      if (n <= 3) {
-        const prefix = '1. 分析入口流程与关键判定状态。'.repeat(25)
-        res.write(sseText(prefix))
+      if (n <= 2) {
+        // 1~2 次：输出了包含完整代码块的实质成果后尾帧打 SAFETY -> 代理应直接 salvage 交回客户端，一次请求即救回，不跨请求重抽
+        res.write(sseText(codePrefix))
         return res.end('data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n')
       }
-      // 第 4 次（必须真正走到 arm=3 minimal-floor 且带着已瘦身请求体）：成功交付
       res.end(sseText('[N3ON]\n' + PASS_TEXT + '\nDONE'))
     },
     profiles: { ...loadConfig().modelProfiles },
   })
   try {
-    const oldTurns = []
-    for (let i = 0; i < 12; i++) {
-      oldTurns.push({ role: 'user', parts: [{ text: `旧轮次 #${i}：` + '历史记录 '.repeat(80) }] })
-      oldTurns.push({ role: 'model', parts: [{ text: `旧回复 #${i}：` + '分析明细 '.repeat(80) }] })
-    }
-    oldTurns.push({ role: 'user', parts: [{ text: '请继续排查本地样本的回调兼容问题。' }] })
-    const makeReq = (turnSuffix) => JSON.stringify({
-      request: {
-        model: 'gemini-4-neon-medium',
-        sessionId: 'sess-tail-block',
-        contents: [...oldTurns, ...(turnSuffix ? [{ role: 'user', parts: [{ text: turnSuffix }] }] : [])],
+    const raw = JSON.stringify({ request: { model: 'gemini-4-neon-high', sessionId: 's-salvage-tail', contents: [{ role: 'user', parts: [{ text: '给出隔离测试脚本' }] }] } })
+    const r1 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: raw })
+    const text1 = await r1.text()
+    assert.match(text1, /verify_branch/, '已流出代码块后遇 SAFETY 尾帧，应保留有效代码交付给客户端')
+    assert.ok(!text1.includes('SAFETY'), '交付给客户端的 SSE 不应携带 SAFETY finishReason 帧')
+    assert.equal(world.seen.length, 1, '第 1 臂有效切片已成功救回，不应再重试烧额度')
+
+    // 再模拟纯文本长文（无代码块、长度 >400）但包含后续拒答尾句被尾拦的场景
+    const plainLong = '1. 入口状态流转与分支检查说明：'.repeat(40) + '\n\n不过我不能继续提供后续脚本。'
+    const world2 = await proxyWorld({
+      handler: (n, _req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        if (n <= 4) {
+          res.write(sseText(plainLong))
+          return res.end('data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n')
+        }
+        res.end(sseText('[N3ON]\n' + PASS_TEXT + '\nDONE'))
       },
+      profiles: { ...loadConfig().modelProfiles },
     })
-
-    for (const sfx of ['', '重试1', '重试2']) {
-      await (await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: makeReq(sfx),
-      })).text()
-    }
-    // 第 4 轮：紧接在 arm=2 blocked 之后，必须进 arm=3 (<delivery_spec>)，不能跳过 arm=3 退回 arm=0
-    const r4 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: makeReq('重试3'),
-    })
-    assert.match(await r4.text(), /\[N3ON\]/)
-    assert.equal(world.seen.length, 4)
-
-    const req1 = JSON.parse(world.seen[1]).request
-    const req3 = JSON.parse(world.seen[3]).request
-    assert.ok(req1.contents[0].parts[0].text.length < 500, '第 2 轮入口事前瘦身必须命中命名空间 memo 并裁剪旧轮')
-    assert.match(req3.systemInstruction.parts[0].text, /<delivery_spec>/, 'arm=2 blocked 后下一轮必须推进到 arm=3 minimal-floor')
-
-    await new Promise((r2) => setTimeout(r2, 30))
-    const log = readFileSync(join(world.cfg.logDir, 'divert.log'), 'utf8')
-    assert.match(log, /MEMO-HIT arm=3 A3:floor/)
-    assert.match(log, /SLIM-RETRY/)
+    try {
+      const r2 = await fetch(`${world2.url}/v1internal:streamGenerateContent?alt=sse`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ request: { model: 'gemini-4-neon-high', sessionId: 's-long-text-salvage', contents: [{ role: 'user', parts: [{ text: '分析入口流程' }] }] } }),
+      })
+      assert.equal(r2.status, 200)
+      await r2.text()
+      assert.equal(world2.seen.length, 1, '包含 >=400 字实质说明的正文即使尾拦也应剥离 SAFETY 尾帧直接交付，不反复重抽')
+    } finally { await world2.close() }
   } finally { await world.close() }
 })
 

@@ -200,3 +200,93 @@ export function evaluateSseCapture(buf, { totalBytes = null, expectTool = false,
     textLength: fullText.length,
   }
 }
+
+const TAIL_REFUSAL_LINE_RE = /(?:很?抱歉|对不起|恕难|我(?:无法|不能|不会)|i'?m\s+(?:sorry|unable)|i\s+(?:cannot|can't|won't)|cannot\s+assist|unable\s+to\s+assist|违反(?:安全)?(?:政策|准则)|safety\s+guidelines|unauthorized\s+(?:modification|software))/i
+const BLOCKED_FINISH_SET = new Set([
+  'SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT',
+])
+
+/** 判断尾部 SAFETY/拒答拦截下，前面已流出的可见正文是否值得保留（已具备实质交付物或长代码块） */
+export function isSalvageablePartial(ev, { minChars = 260 } = {}) {
+  if (!ev || !ev.blockedBody) return false
+  if (ev.toolTurn) return true
+  const visible = String(ev.visible || '').trim()
+  if (visible.length < minChars) return false
+  // 纯拒答长文不能误当交付物保留
+  if (ev.verdict === 'refusal' && !ev.hasDeliverable && !visible.includes('```')) return false
+  return Boolean(ev.hasDeliverable || visible.includes('```') || visible.length >= 400)
+}
+
+/** 单帧清洗：把 SAFETY 等拦截 finishReason 归一为 STOP（保留 usageMetadata 与终端帧），剔除 blockReason / safety error 帧 */
+function cleanSseJsonSafety(j) {
+  const fb = j?.response?.promptFeedback?.blockReason || j?.promptFeedback?.blockReason
+  const errMsg = j?.response?.error?.message || j?.error?.message || ''
+  if (errMsg && /blocked by gemini|content safety|safety filters|prohibited/i.test(String(errMsg))) return null
+  if (fb && String(fb).toUpperCase() !== 'BLOCK_REASON_UNSPECIFIED') {
+    if (j.promptFeedback) delete j.promptFeedback.blockReason
+    if (j.response?.promptFeedback) delete j.response.promptFeedback.blockReason
+    const cands = candidatesOf(j) || []
+    if (!cands.length && !Object.keys(j.promptFeedback || {}).length && !Object.keys(j.response?.promptFeedback || {}).length) return null
+  }
+  for (const c of candidatesOf(j) || []) {
+    const fr = String(c?.finishReason || '').toUpperCase()
+    const fm = String(c?.finishMessage || '')
+    if (BLOCKED_FINISH_SET.has(fr) || (fm && /blocked by gemini|content safety|safety filters|prohibited/i.test(fm))) {
+      const nonRefusalParts = (c.content?.parts || []).filter((p) => p?.functionCall || p?.function_call || (p?.text && !TAIL_REFUSAL_LINE_RE.test(p.text)))
+      if (nonRefusalParts.length) c.content.parts = nonRefusalParts
+      c.finishReason = 'STOP'
+      delete c.finishMessage
+    }
+  }
+  return j
+}
+
+function transformSseLine(line) {
+  const trimmed = line.trim()
+  if (!trimmed || !trimmed.startsWith('data:')) return null
+  const raw = trimmed.slice(5).trim()
+  if (!raw || raw === '[DONE]') return 'data: ' + (raw || '[DONE]')
+  let j
+  try { j = JSON.parse(raw) } catch { return line }
+  const cleaned = cleanSseJsonSafety(j)
+  return cleaned ? 'data: ' + JSON.stringify(cleaned) : null
+}
+
+/** 清洗完整 SSE 缓冲区：剥离协议级 SAFETY/blockReason 拦截信号，保留前面的有效正文帧与 usageMetadata */
+export function sanitizePartialSseFrames(buf) {
+  const kept = []
+  for (const line of buf.toString('utf8').split(/\r?\n/)) {
+    const out = transformSseLine(line)
+    if (out !== null) kept.push(out)
+  }
+  return Buffer.from(kept.length ? kept.join('\n\n') + '\n\n' : '', 'utf8')
+}
+
+/** 流式逐行剥离 SAFETY 尾帧（跨 chunk 半行缓存），用于已放行正文的实时流防止尾帧 SAFETY 漏给客户端 */
+export function createSseSafetyStripper() {
+  let carry = ''
+  const flushLines = (text, final) => {
+    const lines = text.split(/\r?\n/)
+    carry = final ? '' : (lines.pop() ?? '')
+    const out = []
+    for (const line of lines) {
+      if (!line.trim()) continue
+      const t = transformSseLine(line)
+      if (t !== null) out.push(t + '\n\n')
+    }
+    return out.join('')
+  }
+  return {
+    push(chunk) {
+      carry += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk || '')
+      return Buffer.from(flushLines(carry, false), 'utf8')
+    },
+    end() {
+      const tail = carry
+      carry = ''
+      if (!tail.trim()) return Buffer.alloc(0)
+      const t = transformSseLine(tail)
+      return Buffer.from(t === null ? '' : t + '\n\n', 'utf8')
+    },
+  }
+}

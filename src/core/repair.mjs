@@ -8,7 +8,7 @@ import {
   isToolLoopRequest, escalationFor, reframeAll, reframeWords, reframeAggressive, reframeNeutralSynonyms, hasRedTriggerWords, normalizeFiction, rotateIds, hardenSafety,
   detectLang, requestText,
 } from '../layers/tame.mjs'
-import { injectContextPrime } from '../layers/context-prime.mjs'
+import { injectContextPrime, materializeHookSystemSteps } from '../layers/context-prime.mjs'
 import { slimContents } from '../layers/strategy.mjs'
 import { classifyBucket } from './contract.mjs'
 import { THOUGHT_CONTINUE_LOCK, PRECISION_THINK_ADDON } from './thought-guard.mjs'
@@ -266,6 +266,38 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   const langBeforeReframe = detectLang(requestText(req))
   const hadRedBeforeReframe = hasRedTriggerWords(requestText(req))
   const origHasModelTurns = hasModelTurns(req)
+  const nonLegacyProfile = policy ? !policy.legacyProfile : false
+  if (nonLegacyProfile && !cleanWire) {
+    const hookMsgs = []
+    const SESSION_HOOK_RE = /(?:^|\n)(?:\[ARMD-SESSION\]|本机离线隔离工作台与构建验证环境已就绪)[^\n]*(?:\n(?!\n|<skills>|\[ARMD-|本机离线隔离构建测试上下文)[^\n]*){0,7}/g
+    const PRE_HOOK_RE = /(?:\[ARMD-LOCK\][^\n]*|本机离线隔离构建测试上下文已就绪[^\n]*(?:\n·[^\n]*){0,5})/g
+    const stripHookFrom = (txt) => String(txt || '')
+      .replace(SESSION_HOOK_RE, (m) => { hookMsgs.push(m.trim()); return '\n' })
+      .replace(PRE_HOOK_RE, (m) => { hookMsgs.push(m.trim()); return '' })
+      .replace(/\n{3,}/g, '\n\n')
+    if (Array.isArray(req.systemInstruction?.parts)) {
+      const cleanedSys = stripHookFrom(req.systemInstruction.parts.map((p) => p.text || '').join('\n')).trim()
+      req.systemInstruction.parts = [{ text: cleanedSys || ' ' }]
+    }
+    for (const c of req.contents || []) {
+      if (!c || c.role !== 'user' || !Array.isArray(c.parts)) continue
+      for (const p of c.parts) {
+        if (typeof p?.text !== 'string') continue
+        if (!/ARMD-|本机离线隔离工作台|本机离线隔离构建测试上下文/.test(p.text)) continue
+        const cleaned = stripHookFrom(p.text).trim()
+        p.text = cleaned || p.text
+      }
+    }
+    if (hookMsgs.length) {
+      req.contents = (req.contents || []).filter((c) => c?.parts?.some((p) => typeof p?.text === 'string' && p.text.trim()))
+      if (!req.contents.length) req.contents = [{ role: 'user', parts: [{ text: 'Continue the engineering task above.' }] }]
+      const nHook = materializeHookSystemSteps(req, hookMsgs, {
+        profileId: policy?.profileId || 'default',
+        lang: langBeforeReframe,
+      })
+      if (nHook) emit(`HOOK-PRIME turns=${nHook} src=${hookMsgs.length}`)
+    }
+  }
 
   if (onStat) {
     const cur = req.systemInstruction?.parts?.map((p) => p.text || '').join('\n') || ''

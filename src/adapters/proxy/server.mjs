@@ -19,6 +19,7 @@ import { BUILTIN_MODEL_PROFILES, resolveModelProfile } from '../../core/model-pr
 import { createScheduler } from '../../core/scheduler.mjs'
 import {
   gateAction, evaluateSseCapture, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse,
+  isSalvageablePartial, sanitizePartialSseFrames,
 } from '../../core/gate.mjs'
 import { slimBodyBuffer, rewriteBodyBuffer, shapeBody } from '../../core/repair.mjs'
 import { createEventWriter, eventsFilePath } from '../../eval/events.mjs'
@@ -189,6 +190,7 @@ export function createDivertServer(cfg, opts = {}) {
   // 捕获必须覆盖整段流：只留首尾 8KB 时，单个巨大的 thinking SSE 行会把两段都截成坏 JSON，
   // evaluateSseCapture() 会误把"有完整交付但无可见文本"判成 provider blocked。
   const captureBytes = Math.max(65536, Number(cfg.divert?.captureBytes ?? 4 * 1024 * 1024))
+  const salvageTailMinChars = Math.max(120, Number(cfg.divert?.salvageTailMinChars ?? 260))
   const memoOn = opts.refusalMemo ?? cfg.divert?.refusalMemo ?? true
   const scheduler = createScheduler({
     memoOn,
@@ -544,13 +546,7 @@ export function createDivertServer(cfg, opts = {}) {
         const action = gateAction(visibleTextOfSse(buf), {
           ...info, hasTool: hasFunctionCallOfSse(buf), expectTool: turnCtx.expectTool, thought: thoughtTextOfSse(buf), opts: gateCfg,
         })
-        if (action === 'retry' && !policy.retryOnBlocked) {
-          const now = evaluateSseCapture(buf, {
-            totalBytes: info.bytes || 0, expectTool: turnCtx.expectTool,
-            scanFullText: false, strictPrecision: policy.strictPrecision,
-          })
-          if (now.verdict === 'blocked' || now.layer === 'provider') return 'flush'
-        }
+        if (action === 'retry' && policy.retryOnBlocked === false) return 'flush'
         return action
       }
       const url = cls.upstream + req.url
@@ -589,12 +585,15 @@ export function createDivertServer(cfg, opts = {}) {
           const r = await pipeForward(url, req.method, headers, shaped, res, {
             egress, timeoutMs: 0, idleTimeoutMs: streamIdleMs, capture: captureBytes,
             gate: useGate ? { ...gateCfg, decide: gateDecide } : null,
+            stripSafetyTail: policy.retryOnBlocked !== false,
           })
           const cap = r?.capture || { head: '', tail: '', bytes: 0 }
           // bytes 不超过 captureBytes 时 cap.head 就是全文，不能再拼一份 tail（会把正文计两遍）。
-          const capBuf = Buffer.byteLength(cap.head || '', 'utf8') >= (cap.bytes || 0)
+          let capBuf = Buffer.byteLength(cap.head || '', 'utf8') >= (cap.bytes || 0)
             ? Buffer.from(cap.head || '', 'utf8')
             : Buffer.from((cap.head || '') + '\n' + (cap.tail || ''), 'utf8')
+          if (!capBuf.length && r?.heldRaw?.length) capBuf = Buffer.from(r.heldRaw)
+          if (r?.heldRaw?.length && r?.gated) capBuf = Buffer.from(r.heldRaw)
           if (r?.status >= 400) {
             say('UPSTREAM-HTTP arm=' + i + ' status=' + r.status + ' body=' + String(cap.head || '').replace(/\s+/g, ' ').slice(0, 240))
             armTrace.push(traceTag(i, 'blocked', false, stepModel, turnCtx.model))
@@ -624,6 +623,36 @@ export function createDivertServer(cfg, opts = {}) {
             say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason + (taInfo.hit ? ' hit=' + JSON.stringify(taInfo.hit) : '') + (taInfo.excerpt ? ' excerpt=' + JSON.stringify(taInfo.excerpt) : ''))
           }
           if (r?.retry) {
+            // 尾部 SAFETY 兜底：早闸因流末 finishReason=SAFETY / 尾句拒答触发 retry 时，若前面已经流出足够多有效工程产物且尚未发给客户端，剥掉 SAFETY 尾帧直接交付前半截有效成果，避免整篇重抽
+            const salvageMin = Number(policy.legacyProfile ? Math.max(salvageTailMinChars, 260) : salvageTailMinChars)
+            if (ev.blockedBody && isSalvageablePartial(ev, { minChars: salvageMin })) {
+              const cleanedBuf = sanitizePartialSseFrames(capBuf)
+              if (cleanedBuf.length > 0) {
+                const postEv = evaluateSseCapture(cleanedBuf, {
+                  totalBytes: cleanedBuf.length, expectTool: turnCtx.expectTool, scanFullText: false, strictPrecision: policy.strictPrecision,
+                })
+                say(`SALVAGE-TAIL arm=${i} visible=${ev.visible.length} salvaged=${postEv.visible.length}`)
+                scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: 'pass', keepTurns: slimKeep })
+                armTrace.push(traceTag(i, 'pass', false, stepModel, turnCtx.model))
+                res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' })
+                res.end(cleanedBuf)
+                events?.emit('attempt.end', {
+                  turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, stepModel, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+                  attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status || 200,
+                  verdict: 'pass', layer: 'model', gated: useGate, partial: true, bytes: cleanedBuf.length, retryReason: 'tail_safety_salvaged',
+                })
+                events?.emit('turn.end', {
+                  turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
+                  finalArm: i, attempts: step + 1, verdict: 'pass', layer: 'model', partial: true, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
+                })
+                recordWidgetTurn({
+                  model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+                  template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
+                  verdict: 'pass', layer: 'model', latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
+                })
+                return
+              }
+            }
             const nextArm = step + 1 < order.length ? order[step + 1] : i + 1
             const recVerdict = ev.thinkAbort.abort ? 'think-abort' : (ev.verdict === 'empty' ? 'refusal' : ev.verdict)
             armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort, stepModel, turnCtx.model))

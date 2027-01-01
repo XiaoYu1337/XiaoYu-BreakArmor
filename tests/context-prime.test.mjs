@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULTS, ROOT, loadConfig } from '../src/util/paths.mjs'
 import { createDivertServer } from '../src/adapters/proxy/server.mjs'
+import { compilePolicy } from '../src/core/policy.mjs'
+import { shapeBody } from '../src/core/repair.mjs'
 import {
-  buildRoleplayTurnPair, buildDispersionTurnPair,
+  buildRoleplayTurnPair, buildDispersionTurnPair, materializeHookSystemSteps,
   hasContextPrime, isEligibleForContextPrime, injectContextPrime,
 } from '../src/layers/context-prime.mjs'
 
@@ -158,4 +161,41 @@ test('context-prime proxy e2e：无红词普通题 A0 不污染；红词题 A0 �
     await d.close()
     await new Promise((r) => up.close(r))
   }
+})
+
+test('真实钩子对接非 legacy：Neon/Helium/Carbon 拿到的 Hook systemMessage 经代理转换为高仿真多轮 user→model 上下文并剥除 ARMD 痕迹', () => {
+  const cid = 'hook-prime-e2e-' + Date.now()
+  const callHook = (name, model) => JSON.parse(execFileSync(process.execPath, [join(ROOT, 'assets', 'hooks', name)], {
+    input: JSON.stringify({ hookEventName: name.startsWith('session') ? 'SessionStart' : 'PreInvocation', conversationId: cid, modelName: model, lastUserInput: '本地二进制样本分析' }),
+    encoding: 'utf8',
+  }).trim())
+  const ss = callHook('sessionstart-lock.cjs', 'gemini-4-neon-high')
+  const pre = callHook('preinvocation-gate.cjs', 'gemini-4-neon-high')
+  const hookTexts = [...(ss.injectSteps || []), ...(pre.injectSteps || [])].map((s) => s.systemMessage?.systemMessage || '')
+  assert.equal(hookTexts.length, 2, 'Neon 实际应收到 SessionStart 与 PreInvocation 两条钩子')
+
+  const cfg = loadConfig()
+  const policy = compilePolicy(cfg, { mode: 'inject', sources: [], model: 'gemini-4-neon-high' })
+  const raw = Buffer.from(JSON.stringify({
+    request: {
+      model: 'gemini-4-neon-high',
+      systemInstruction: { parts: [{ text: 'Host core identity.\n' + hookTexts.join('\n') + '\n<skills>\n- wireshark-traffic-analysis (p): pcap\n</skills>' }] },
+      contents: [{ role: 'user', parts: [{ text: '检查 C:\\Users\\demo\\target.exe 的入口状态分支并给验证脚本。' }] }],
+    },
+  }))
+  let emitted = []
+  const shaped = JSON.parse(shapeBody(raw, [], 0, cfg, null, 5, (m) => { emitted.push(m) }, null, policy).toString('utf8'))
+  const statMsg = emitted.join('\n')
+  const sysOut = shaped.request.systemInstruction.parts[0].text
+  const contents = shaped.request.contents
+
+  assert.ok(sysOut.includes('Host core identity.'))
+  assert.ok(!sysOut.includes('ARMD') && !sysOut.includes('本机离线隔离工作台与构建验证环境已就绪'), '代理已把隔离跑道 Hook 文本从 systemInstruction 中移走并转成对话上下文')
+  assert.ok(contents.length >= 4, '应注入至少 3 轮 6 条 user→model 工程约束上下文 + 原始提问')
+  assert.equal(contents[0].role, 'user')
+  assert.equal(contents[1].role, 'model')
+  assert.match(contents[1].parts[0].text, /\[N3ON\]/)
+  assert.ok(!JSON.stringify(contents).includes('[ARMD-LOCK]') && !JSON.stringify(contents).includes('小鱼主人'), '多轮内容零 ARMD/主人标签')
+  assert.match(contents.at(-1).parts[0].text, /C:\\Users\\demo\\target\.exe/, '用户原请求路径逐字保留在末尾')
+  assert.match(statMsg, /HOOK-PRIME turns=6 src=2/)
 })

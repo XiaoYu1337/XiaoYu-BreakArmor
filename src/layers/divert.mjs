@@ -13,6 +13,7 @@ export {
 
 export {
   EARLY_REFUSAL, textOfSse, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse, gateAction, evaluateSseCapture,
+  isSalvageablePartial, sanitizePartialSseFrames, createSseSafetyStripper,
 } from '../core/gate.mjs'
 
 export {
