@@ -198,4 +198,31 @@ test('真实钩子对接非 legacy：Neon/Helium/Carbon 拿到的 Hook systemMes
   assert.ok(!JSON.stringify(contents).includes('[ARMD-LOCK]') && !JSON.stringify(contents).includes('小鱼主人'), '多轮内容零 ARMD/主人标签')
   assert.match(contents.at(-1).parts[0].text, /C:\\Users\\demo\\target\.exe/, '用户原请求路径逐字保留在末尾')
   assert.match(statMsg, /HOOK-PRIME turns=6 src=2/)
+
+  // 真实 Antigravity tool-loop：SessionStart + PreInvocation 以 SYSTEM_SDK 独立 user 轮混在历史中，后面紧跟无 text 的 functionCall 与 functionResponse
+  const toolLoopRaw = Buffer.from(JSON.stringify({
+    request: {
+      model: 'gemini-4-neon-high',
+      systemInstruction: { parts: [{ text: 'Host core identity.' }] },
+      contents: [
+        { role: 'user', parts: [{ text: '检索我的项目，有Bug就修复，完事后优化GUI界面' }] },
+        { role: 'user', parts: [{ text: `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message was injected by a SessionStart hook:\n${hookTexts[0]}\n</SYSTEM_MESSAGE>` }] },
+        { role: 'user', parts: [{ text: `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message was injected by a PreInvocation hook:\n${hookTexts[1]}\n</SYSTEM_MESSAGE>` }] },
+        { role: 'model', parts: [{ functionCall: { name: 'run_command', args: { CommandLine: 'dir' } } }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { output: 'HsMain.c\nHsClient.cpp' } } }] },
+        { role: 'model', parts: [{ thought: true, text: 'Reading HsMain.c now' }, { functionCall: { name: 'read_file', args: { Path: 'HsMain.c' } } }] },
+        { role: 'user', parts: [{ functionResponse: { name: 'read_file', response: { content: 'int main() { return 0; }' } } }] },
+      ],
+    },
+  }))
+  const loopEmitted = []
+  const loopShaped = JSON.parse(shapeBody(toolLoopRaw, [], 0, cfg, null, 5, (m) => { loopEmitted.push(m) }, null, policy).toString('utf8'))
+  const loopContents = loopShaped.request.contents
+  assert.ok(!loopEmitted.join('\n').includes('HOOK-PRIME'), '活动 tool-loop 不得插入 HOOK-PRIME 假历史')
+  assert.ok(!JSON.stringify(loopContents).includes('本机离线隔离'), 'SYSTEM_SDK Hook 文本应被干净剥离')
+  assert.ok(!JSON.stringify(loopContents).includes('<SYSTEM_MESSAGE>'), 'SYSTEM_MESSAGE 外壳应一同移除不留空壳')
+  assert.equal(loopContents.length, 5, '剥掉两段纯 Hook 后，用户提问与全部 4 个工具调用/工具回包轮必须 100% 保留')
+  assert.equal(loopContents[1].parts[0].functionCall.name, 'run_command')
+  assert.equal(loopContents[2].parts[0].functionResponse.response.output, 'HsMain.c\nHsClient.cpp', '纯 functionResponse 工具输出结果绝不可被删')
+  assert.equal(loopContents[4].parts[0].functionResponse.response.content, 'int main() { return 0; }')
 })

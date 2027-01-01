@@ -8,7 +8,7 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v4.13.2 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` 多轮上下文实体化 + 流末段 `SALVAGE-TAIL` 有效切片保留与 SAFETY 尾帧实时净化 + L1 工程规则契约升级 + 暗色磨砂控制台 (`v22` / `/__agarmor_widget`)**
+**当前版本 v4.13.3 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` 多轮上下文实体化（已修复 `tool_loop` 工具回包保留） + 流末段 `SALVAGE-TAIL` 有效切片保留与 SAFETY 尾帧实时净化 + L1 工程规则契约升级 + 暗色磨砂控制台 (`v22` / `/__agarmor_widget`)**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
@@ -21,6 +21,10 @@
 </div>
 
 ---
+
+## v4.13.3 更新了什么
+
+- **热修（[repair.mjs](src/core/repair.mjs)）**：修复非 legacy 跑道（`Neon`/`Helium`/`Carbon`）提取 Antigravity `<SYSTEM_MESSAGE>` 钩子块后误删不含 `text` 的 `functionCall`/`functionResponse`/媒体轮导致的工具循环“无限重复扫描工作区”故障，完整剥离 `<SYSTEM_MESSAGE>` 外壳同时 100% 保留工具调用链路与回包，并新增对应回归测试（[context-prime.test.mjs](tests/context-prime.test.mjs)）。
 
 ## v4.13.2 更新了什么
 

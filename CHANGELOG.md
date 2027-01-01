@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.13.3 (2027-01-02)
+
+### 修复：`Neon` / `Helium` / `Carbon` 工具循环重复扫描工作区（`HOOK-PRIME` 误删 `functionResponse`）
+- **根因定位（[repair.mjs](src/core/repair.mjs)）**：`v4.13.2` 中非 legacy 跑道抽取 `SessionStart` / `PreInvocation` Hook 后使用了全局 `req.contents.filter((c) => c?.parts?.some((p) => typeof p?.text === 'string' && p.text.trim()))`，将所有只含 `functionResponse`（工具输出）和纯 `functionCall`（无正文思考）的轮次全部物理删除，同时未连同 Antigravity 的 `<SYSTEM_MESSAGE>` 外壳完整剥离，导致每轮发往上游的工具执行历史全部丢失，模型误判处于第 0 步而无限重复扫描工作区目录（`input_tokens + cache_read_tokens` 锁死）。
+- **彻底修复**：
+  - 在 [repair.mjs](src/core/repair.mjs) 新增 `WRAPPED_HOOK_RE` 连同 `<SYSTEM_MESSAGE>` 外壳整段剥离 Hook 文本，改用 `new Set()` 仅精确移除“被剥空且无任何 `functionCall` / `functionResponse` / 媒体等非文本负载”的空壳片段/轮次（并护卫前后 `model` 邻接交替），**100% 保留所有工具调用、工具回包与图片/文件轮**；
+  - 在 [context-prime.mjs](src/layers/context-prime.mjs) 调整首轮只读示例话术，避免已读取过目录后重复扫描；
+  - 在 [tests/context-prime.test.mjs](tests/context-prime.test.mjs) 新增真实 Antigravity `SYSTEM_SDK` + 多轮无 `text` `functionCall` / `functionResponse` 回归用例。
+
 ## v4.13.2 (2027-01-02)
 
 ### L1 规则与全局 GEMINI.md 工程纪律增强

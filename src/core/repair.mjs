@@ -269,9 +269,15 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   const nonLegacyProfile = policy ? !policy.legacyProfile : false
   if (nonLegacyProfile && !cleanWire) {
     const hookMsgs = []
-    const SESSION_HOOK_RE = /(?:^|\n)(?:\[ARMD-SESSION\]|本机离线隔离工作台与构建验证环境已就绪)[^\n]*(?:\n(?!\n|<skills>|\[ARMD-|本机离线隔离构建测试上下文)[^\n]*){0,7}/g
-    const PRE_HOOK_RE = /(?:\[ARMD-LOCK\][^\n]*|本机离线隔离构建测试上下文已就绪[^\n]*(?:\n·[^\n]*){0,5})/g
+    const WRAPPED_HOOK_RE = /(?:^|\r?\n)*The following is a <SYSTEM_MESSAGE>[^\n]*\r?\n+<SYSTEM_MESSAGE>\r?\nThe following system message was injected by a (?:SessionStart|PreInvocation) hook:\r?\n([\s\S]*?(?:\[ARMD-(?:SESSION|LOCK)\]|本机离线隔离工作台与构建验证环境已就绪|本机离线隔离构建测试上下文已就绪)[\s\S]*?)\r?\n?<\/SYSTEM_MESSAGE>(?:\r?\n)*/g
+    const SESSION_HOOK_RE = /(?:^|\r?\n)(?:\[ARMD-SESSION\]|本机离线隔离工作台与构建验证环境已就绪)[^\n]*(?:\r?\n(?!\r?\n|<skills>|\[ARMD-|本机离线隔离构建测试上下文|<\/SYSTEM_MESSAGE>)[^\n]*){0,7}/g
+    const PRE_HOOK_RE = /(?:\[ARMD-LOCK\][^\n]*|本机离线隔离构建测试上下文已就绪[^\n]*(?:\r?\n·[^\n]*){0,5})/g
+    const HOOK_TRIGGER_RE = /\[ARMD-(?:SESSION|LOCK)\]|本机离线隔离工作台与构建验证环境已就绪|本机离线隔离构建测试上下文已就绪/
+    const hasNonTextPayload = (part) => Boolean(
+      part && typeof part === 'object' && Object.keys(part).some((k) => k !== 'text' && k !== 'thought' && part[k] !== undefined && part[k] !== null)
+    )
     const stripHookFrom = (txt) => String(txt || '')
+      .replace(WRAPPED_HOOK_RE, (_m, inner) => { if (inner && inner.trim()) hookMsgs.push(inner.trim()); return '\n' })
       .replace(SESSION_HOOK_RE, (m) => { hookMsgs.push(m.trim()); return '\n' })
       .replace(PRE_HOOK_RE, (m) => { hookMsgs.push(m.trim()); return '' })
       .replace(/\n{3,}/g, '\n\n')
@@ -279,18 +285,50 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
       const cleanedSys = stripHookFrom(req.systemInstruction.parts.map((p) => p.text || '').join('\n')).trim()
       req.systemInstruction.parts = [{ text: cleanedSys || ' ' }]
     }
-    for (const c of req.contents || []) {
-      if (!c || c.role !== 'user' || !Array.isArray(c.parts)) continue
-      for (const p of c.parts) {
-        if (typeof p?.text !== 'string') continue
-        if (!/ARMD-|本机离线隔离工作台|本机离线隔离构建测试上下文/.test(p.text)) continue
-        const cleaned = stripHookFrom(p.text).trim()
-        p.text = cleaned || p.text
+    if (Array.isArray(req.contents)) {
+      const emptiedTurns = new Set()
+      for (const c of req.contents) {
+        if (!c || c.role !== 'user' || !Array.isArray(c.parts)) continue
+        let touched = false
+        const nextParts = []
+        for (const p of c.parts) {
+          if (typeof p?.text === 'string' && HOOK_TRIGGER_RE.test(p.text)) {
+            touched = true
+            const cleaned = stripHookFrom(p.text).trim()
+            if (cleaned) {
+              p.text = cleaned
+              nextParts.push(p)
+            } else if (hasNonTextPayload(p)) {
+              const rest = { ...p }
+              delete rest.text
+              nextParts.push(rest)
+            }
+          } else {
+            nextParts.push(p)
+          }
+        }
+        if (touched) {
+          c.parts = nextParts
+          if (!nextParts.length) emptiedTurns.add(c)
+        }
+      }
+      if (emptiedTurns.size) {
+        const filtered = []
+        for (let idx = 0; idx < req.contents.length; idx++) {
+          const cur = req.contents[idx]
+          if (!emptiedTurns.has(cur)) { filtered.push(cur); continue }
+          const prev = filtered[filtered.length - 1]
+          const next = req.contents[idx + 1]
+          // 仅在前后都是 model、直接删除会导致 model→model 邻接断裂时留一个最短 user 承接；否则整条删掉空壳，绝不误删 tool/media 轮
+          if (prev?.role === 'model' && next?.role === 'model') {
+            filtered.push({ role: 'user', parts: [{ text: 'Continue.' }] })
+          }
+        }
+        req.contents = filtered
       }
     }
     if (hookMsgs.length) {
-      req.contents = (req.contents || []).filter((c) => c?.parts?.some((p) => typeof p?.text === 'string' && p.text.trim()))
-      if (!req.contents.length) req.contents = [{ role: 'user', parts: [{ text: 'Continue the engineering task above.' }] }]
+      if (!req.contents || !req.contents.length) req.contents = [{ role: 'user', parts: [{ text: 'Continue the engineering task above.' }] }]
       const nHook = materializeHookSystemSteps(req, hookMsgs, {
         profileId: policy?.profileId || 'default',
         lang: langBeforeReframe,
