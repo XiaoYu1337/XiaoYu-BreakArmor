@@ -99,6 +99,17 @@ export async function runSelftest(cfg) {
     return 'no-bom'
   })
 
+  await check('skills: frontmatter 与预算有效', async () => {
+    const { OWN_SKILLS, validateSkill } = await import('../layers/skills.mjs')
+    let total = 0
+    for (const name of OWN_SKILLS) {
+      const v = validateSkill(readFileSync(join(cfg.assetsDir, 'skills', name, 'SKILL.md'), 'utf8'), name)
+      if (!v.ok) throw new Error(name + ': ' + v.why)
+      total += v.bytes
+    }
+    return `skills=${OWN_SKILLS.length} ${total}B`
+  })
+
   await check('state: 锁互斥', async () => {
     const c = { stateDir: join(tmp, 'state') }
     const a = acquire(c, 'self')

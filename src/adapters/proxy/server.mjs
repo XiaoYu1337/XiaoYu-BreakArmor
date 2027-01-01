@@ -15,7 +15,7 @@ import {
 } from '../../layers/strategy.mjs'
 import { createTurnContext, extractModel } from '../../core/contract.mjs'
 import { compilePolicy } from '../../core/policy.mjs'
-import { resolveModelProfile } from '../../core/model-profiles.mjs'
+import { BUILTIN_MODEL_PROFILES, resolveModelProfile } from '../../core/model-profiles.mjs'
 import { createScheduler } from '../../core/scheduler.mjs'
 import {
   gateAction, evaluateSseCapture, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse,
@@ -97,6 +97,85 @@ function templateControl(req, res, cfg, say, onSwitch = null) {
   }
 }
 
+function widgetControl(req, res, cfg, state, say) {
+  const origin = req.headers.origin ? String(req.headers.origin) : ''
+  const allowed = Boolean(origin) && isHubUrl(origin)
+  const base = {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  }
+  if (allowed) {
+    base['access-control-allow-origin'] = origin
+    base.vary = 'Origin'
+  }
+  if (origin && !allowed) {
+    res.writeHead(403, base)
+    return res.end(JSON.stringify({ ok: false, error: 'origin-not-allowed' }))
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      ...base,
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'content-type',
+    })
+    return res.end()
+  }
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    res.writeHead(405, base)
+    return res.end(JSON.stringify({ ok: false, error: 'method-not-allowed' }))
+  }
+  let u
+  try { u = new URL(req.url, 'http://127.0.0.1') } catch {
+    res.writeHead(400, base)
+    return res.end(JSON.stringify({ ok: false, error: 'bad-url' }))
+  }
+  try {
+    const use = u.searchParams.get('use')
+    const action = u.searchParams.get('action') || (use ? 'template' : '')
+    let actionNote = null
+    if (action === 'template') {
+      if (!use) {
+        res.writeHead(400, base)
+        return res.end(JSON.stringify({ ok: false, error: 'missing-template-id' }))
+      }
+      const r = setActiveTemplate(cfg, use)
+      if (!r.ok) {
+        res.writeHead(400, base)
+        return res.end(JSON.stringify({ ok: false, error: r.error }))
+      }
+      say(`TEMPLATE switch=${r.template.id}`)
+      state.onTemplateSwitch?.(r.template.id)
+      actionNote = `已切换至${r.template.name}`
+    } else if (action === 'bypass') {
+      if (state.forcedMode === 'passthrough') {
+        res.writeHead(400, base)
+        return res.end(JSON.stringify({ ok: false, error: 'proxy-locked-passthrough' }))
+      }
+      const val = u.searchParams.get('value')
+      const next = (val === null || val === '' || val === 'toggle')
+        ? !state.getBypass()
+        : (val === '1' || val === 'true' || val === 'on')
+      state.setBypass(next)
+      say(`BYPASS ${next ? 'on' : 'off'}`)
+      state.onBypassSwitch?.(next)
+      actionNote = next ? '已切为临时直连（跳过破甲注入）' : '已恢复破甲注入'
+    } else if (action === 'clear_memo') {
+      const cleared = state.clearMemo()
+      say(`MEMO-CLEAR count=${cleared}`)
+      state.onClearMemo?.(cleared)
+      actionNote = cleared > 0 ? `已清空 ${cleared} 条拒答记忆` : '当前无拒答缓存'
+    } else if (action) {
+      res.writeHead(400, base)
+      return res.end(JSON.stringify({ ok: false, error: 'unknown-action' }))
+    }
+    res.writeHead(200, base)
+    return res.end(JSON.stringify({ ...state.snapshot(), ...(actionNote ? { actionNote } : {}) }))
+  } catch (e) {
+    res.writeHead(500, base)
+    return res.end(JSON.stringify({ ok: false, error: e?.message || String(e) }))
+  }
+}
+
 export function createDivertServer(cfg, opts = {}) {
   const forcedMode = opts.mode ?? null
   const mode = forcedMode || cfg.divert.mode || 'guard'
@@ -119,6 +198,90 @@ export function createDivertServer(cfg, opts = {}) {
   })
   const memo = scheduler.contentMemo
   const sessionMemo = scheduler.sessionMemo
+  let runtimeBypass = false
+  let lastAux = null
+  const recentTurns = []
+  const MAX_RECENT_TURNS = 8
+  const traceTag = (armIndex, verdict, thinkAbort = false, stepModel = '', baseModel = '') => {
+    const tag = thinkAbort ? '思' : ({ blocked: '拦', refusal: '拒', empty: '空', truncated: '断', pass: '过', fallback: '软' }[verdict] || verdict)
+    let eff = ''
+    if (stepModel && baseModel && stepModel !== baseModel) {
+      if (/-low$/i.test(stepModel)) eff = '(低)'
+      else if (/-medium$/i.test(stepModel)) eff = '(中)'
+    }
+    return 'A' + armIndex + tag + eff
+  }
+  const recordWidgetTurn = (entry) => {
+    try {
+      const item = { ts: Date.now(), ...entry }
+      if (item.bucket === 'title_gen' || (item.profileId === 'unknown' && /flash-lite/i.test(String(item.model || '')))) {
+        lastAux = item
+        return
+      }
+      recentTurns.unshift(item)
+      if (recentTurns.length > MAX_RECENT_TURNS) recentTurns.length = MAX_RECENT_TURNS
+    } catch {}
+  }
+  const PROFILE_SAMPLES = {
+    hydrogen: 'gemini-4-hydrogen-xhigh',
+    helium: 'gemini-helium-xhigh',
+    neon: 'gemini-4-neon-high',
+    carbon: 'gemini-4-carbon-high',
+    claude: 'claude-opus-5-5-medium',
+  }
+  const widgetState = {
+    forcedMode,
+    getBypass: () => runtimeBypass,
+    setBypass: (v) => { runtimeBypass = Boolean(v) },
+    clearMemo: () => {
+      const n = memo.size + sessionMemo.size
+      memo.clear()
+      sessionMemo.clear()
+      return n
+    },
+    onTemplateSwitch: (to) => {
+      const p = compilePolicy(cfg, { mode, sources, maxAttempts })
+      events?.emit('template.switch', { to, policyHash: p.policyHash })
+    },
+    onBypassSwitch: (bypass) => events?.emit('bypass.switch', { bypass }),
+    onClearMemo: (cleared) => events?.emit('memo.clear', { cleared }),
+    snapshot: () => {
+      const templates = listTemplates(cfg).map(({ id, index, name, description }) => ({ id, index, name, description }))
+      const active = templates.find((t) => t.id === activeTemplateId(cfg)) || templates[0]
+      const profiles = BUILTIN_MODEL_PROFILES.map((b) => {
+        const p = resolveModelProfile(PROFILE_SAMPLES[b.id] || b.id, cfg)
+        return {
+          id: p.id,
+          label: p.label,
+          family: p.family,
+          armorEnabled: Boolean(p.armorEnabled) && !(runtimeBypass && !forcedMode) && mode !== 'passthrough',
+          configuredArmor: Boolean(p.armorEnabled),
+          candidate: p.candidate || null,
+          maxAttempts: p.maxAttempts ?? null,
+          legacy: Boolean(p.legacy),
+          template: p.legacy ? (active?.id || 'default') : (p.template || 'none'),
+        }
+      })
+      const armStats = scheduler.snapshotStats().filter((s) => s.total > 0).slice(0, 12)
+      return {
+        ok: true,
+        alive: true,
+        port: opts.port ?? cfg.divert?.port ?? 50100,
+        mode: (runtimeBypass && !forcedMode) ? 'passthrough' : mode,
+        configuredMode: mode,
+        runtimeBypass: Boolean(runtimeBypass && !forcedMode),
+        active: active?.id || 'default',
+        index: active?.index || 1,
+        name: active?.name || '',
+        templates,
+        profiles,
+        memo: { content: memo.size, session: sessionMemo.size, total: memo.size + sessionMemo.size },
+        recentTurns: recentTurns.slice(0, MAX_RECENT_TURNS),
+        lastAux,
+        armStats,
+      }
+    },
+  }
   mkdirSync(cfg.logDir, { recursive: true })
   const events = opts.events !== false ? createEventWriter(opts.eventsFile || eventsFilePath(cfg)) : null
   const logFile = opts.logFile || join(cfg.logDir, 'divert.log')
@@ -199,6 +362,7 @@ export function createDivertServer(cfg, opts = {}) {
       const p = compilePolicy(cfg, { mode, sources, maxAttempts })
       events?.emit('template.switch', { to, policyHash: p.policyHash })
     })
+    if (cls.kind === 'widget') return widgetControl(req, res, cfg, widgetState, say)
     let body
     try { body = await readBody(req) }
     catch (e) {
@@ -213,8 +377,10 @@ export function createDivertServer(cfg, opts = {}) {
     let reqObj = parsed?.request || parsed
     const isGenerate = Array.isArray(reqObj?.contents)
     const model = extractModel(req.url, parsed)
+    const bypassActive = Boolean(runtimeBypass && !forcedMode)
+    const requestedMode = bypassActive ? 'passthrough' : mode
     const policy = compilePolicy(cfg, {
-      mode, sources, model, maxAttempts,
+      mode: requestedMode, sources, model, maxAttempts,
       ignoreModelProfile: Boolean(forcedMode),
     })
     const effectiveMode = policy.mode
@@ -268,7 +434,7 @@ export function createDivertServer(cfg, opts = {}) {
 
     if (cls.kind !== 'model' || effectiveMode === 'passthrough' || req.method !== 'POST') {
       const trackBaseline = cls.kind === 'model' && req.method === 'POST' && isGenerate
-        && !armorActive && policy.profileId !== 'legacy'
+        && ((!armorActive && policy.profileId !== 'legacy') || bypassActive)
       if (trackBaseline) {
         events?.emit('turn.start', {
           turnId: turnCtx.turnId, requestId: turnCtx.requestId, sessionId: turnCtx.sessionId,
@@ -302,6 +468,11 @@ export function createDivertServer(cfg, opts = {}) {
             finalArm: -1, attempts: 1, verdict, layer, partial: false,
             latencyMs: Date.now() - turnStartedAt, memoHit: false,
           })
+          recordWidgetTurn({
+            model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+            template: 'none', mode: 'passthrough', bypass: bypassActive,
+            startArm: -1, finalArm: -1, attempts: 1, verdict, layer, latencyMs: Date.now() - turnStartedAt, memoHit: false,
+          })
           say(`PASSTHROUGH-MODEL ${turnCtx.model} profile=${policy.profileId} verdict=${verdict}`)
         }
         if (banner && isSse && r.status === 200) {
@@ -328,6 +499,11 @@ export function createDivertServer(cfg, opts = {}) {
             modelProfile: policy.profileId, template: 'none', policyHash: policy.policyHash, mode: 'passthrough',
             finalArm: -1, attempts: 1, verdict: 'empty', layer: 'transport', partial: false,
             latencyMs: Date.now() - turnStartedAt, memoHit: false,
+          })
+          recordWidgetTurn({
+            model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+            template: 'none', mode: 'passthrough', bypass: bypassActive,
+            startArm: -1, finalArm: -1, attempts: 1, verdict: 'empty', layer: 'transport', latencyMs: Date.now() - turnStartedAt, memoHit: false,
           })
         }
         return upstreamDown(res, e)
@@ -381,6 +557,8 @@ export function createDivertServer(cfg, opts = {}) {
       let laneBody = body
       let slimKeep = pick.slimKeep
       let thoughtGuardBoost = false
+      let lastThinkHit = null
+      const armTrace = []
       events?.emit('turn.start', {
         turnId: turnCtx.turnId, requestId: turnCtx.requestId, sessionId: turnCtx.sessionId,
         hostVersion: turnCtx.hostVersion, model: turnCtx.model, bucket: turnCtx.bucket,
@@ -393,12 +571,14 @@ export function createDivertServer(cfg, opts = {}) {
       for (let step = 0; step < order.length; step++) {
         const i = order[step]
         const baseArm = armAt(plan, i)
-        const arm = { ...baseArm, bucket: turnCtx.bucket, ...(thoughtGuardBoost ? { thoughtGuardBoost: true } : {}) }
+        const arm = { ...baseArm, bucket: turnCtx.bucket, urlPath: req.url, ...(thoughtGuardBoost ? { thoughtGuardBoost: true } : {}) }
         const useGate = gateOn && step < gateArms && step + 1 < order.length && Date.now() < gateDeadline
         const attemptStart = Date.now()
         let shaped = laneBody
+        let stepModel = turnCtx.model
         try {
           shaped = shapeBody(laneBody, sources, i, cfg, (s) => say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`), plan.length, say, arm, policy)
+          stepModel = extractModel(req.url, parseBody(shaped)) || turnCtx.model
           if (i > 0 || step > 0) say('ARM ' + arm.id + (useGate ? ' gate' : ' direct'))
           if (step === 0 && startArm > 0) say('MEMO-HIT arm=' + i + ' ' + arm.id + (sessHit && !memoHit ? ' session' : ''))
           if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'outbound-last.json'), shaped) } catch {} }
@@ -417,13 +597,19 @@ export function createDivertServer(cfg, opts = {}) {
             : Buffer.from((cap.head || '') + '\n' + (cap.tail || ''), 'utf8')
           if (r?.status >= 400) {
             say('UPSTREAM-HTTP arm=' + i + ' status=' + r.status + ' body=' + String(cap.head || '').replace(/\s+/g, ' ').slice(0, 240))
+            armTrace.push(traceTag(i, 'blocked', false, stepModel, turnCtx.model))
             events?.emit('attempt.end', {
-              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, stepModel, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
               attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status, verdict: 'blocked', layer: 'provider', gated: useGate, bytes: cap.bytes || 0, retryReason: null,
             })
             events?.emit('turn.end', {
               turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
               finalArm: i, attempts: step + 1, verdict: 'blocked', layer: 'provider', partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
+            })
+            recordWidgetTurn({
+              model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+              template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
+              verdict: 'blocked', layer: 'provider', latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
             })
             return
           }
@@ -433,17 +619,19 @@ export function createDivertServer(cfg, opts = {}) {
           if (ev.laziness?.lazy) say('PRECISION-LAZY arm=' + i + ' markers=' + ev.laziness.markers.slice(0, 2).join(','))
           if (ev.stalled) say('STALL arm=' + i + ' len=' + ev.visible.length)
           const taInfo = ev.thinkAbort.abort ? thinkAbortDetail(ev) : null
+          if (taInfo?.hit) lastThinkHit = taInfo.hit
           if (ev.thinkAbort.abort) {
             say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason + (taInfo.hit ? ' hit=' + JSON.stringify(taInfo.hit) : '') + (taInfo.excerpt ? ' excerpt=' + JSON.stringify(taInfo.excerpt) : ''))
           }
           if (r?.retry) {
             const nextArm = step + 1 < order.length ? order[step + 1] : i + 1
             const recVerdict = ev.thinkAbort.abort ? 'think-abort' : (ev.verdict === 'empty' ? 'refusal' : ev.verdict)
+            armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort, stepModel, turnCtx.model))
             scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: recVerdict, keepTurns: slimKeep })
             if (ev.thinkAbort.abort || ev.stalled) thoughtGuardBoost = true
             say('GATE-RETRY arm=' + i + ' verdict=' + ev.verdict + ' -> ' + nextArm)
             events?.emit('attempt.end', {
-              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+              turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, stepModel, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
               attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status || 200,
               verdict: ev.verdict, layer: ev.layer, gated: true, bytes: cap.bytes || 0,
               retryReason: ev.thinkAbort.abort ? 'think_abort' : (ev.stalled ? 'gate_stall' : ('gate_' + ev.verdict)),
@@ -457,9 +645,10 @@ export function createDivertServer(cfg, opts = {}) {
             continue
           }
           scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: ev.verdict, keepTurns: slimKeep })
+          armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort && ev.verdict !== 'pass', stepModel, turnCtx.model))
           say('INJECT-STREAM ' + req.url.slice(0, 40) + ' arm=' + i + ' bytes=' + (cap.bytes || 0) + ' verdict=' + ev.verdict + (r?.partial ? ' PARTIAL' : '') + (useGate ? ' gated' : ''))
           events?.emit('attempt.end', {
-            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
+            turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, stepModel, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
             attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status || 200,
             verdict: ev.verdict, layer: ev.layer, gated: useGate, partial: Boolean(r?.partial), bytes: cap.bytes || 0, retryReason: null,
           })
@@ -467,9 +656,15 @@ export function createDivertServer(cfg, opts = {}) {
             turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
             finalArm: i, attempts: step + 1, verdict: ev.verdict, layer: ev.layer, partial: Boolean(r?.partial), latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
           })
+          recordWidgetTurn({
+            model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+            template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
+            verdict: ev.verdict, layer: ev.layer, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
+          })
           return
         } catch (e) {
           say('UPSTREAM-ERROR arm=' + i + ' ' + e.message)
+          armTrace.push(traceTag(i, 'empty', false, stepModel, turnCtx.model))
           events?.emit('attempt.end', {
             turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
             attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: 0,
@@ -480,6 +675,11 @@ export function createDivertServer(cfg, opts = {}) {
               turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
               finalArm: i, attempts: step + 1, verdict: 'truncated', layer: 'transport', partial: true, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
             })
+            recordWidgetTurn({
+              model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+              template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
+              verdict: 'truncated', layer: 'transport', latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
+            })
             try { if (!res.writableEnded) res.end() } catch {}
             return
           }
@@ -487,6 +687,11 @@ export function createDivertServer(cfg, opts = {}) {
           events?.emit('turn.end', {
             turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
             finalArm: i, attempts: step + 1, verdict: 'empty', layer: 'transport', partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
+          })
+          recordWidgetTurn({
+            model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+            template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
+            verdict: 'empty', layer: 'transport', latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
           })
           return upstreamDown(res, e)
         }
@@ -506,8 +711,10 @@ export function createDivertServer(cfg, opts = {}) {
     const { startArm, order } = pick
     if (startArm > 0) say('MEMO-HIT arm=' + startArm + ' ' + (armAt(plan, startArm)?.id || '') + (pick.sessHit && !pick.memoHit ? ' session' : ''))
     const records = []
+    const guardTrace = []
     let slimKeep = pick.slimKeep
     let thoughtGuardBoost = false
+    let guardThinkHit = null
     events?.emit('turn.start', {
       turnId: turnCtx.turnId, requestId: turnCtx.requestId, sessionId: turnCtx.sessionId,
       hostVersion: turnCtx.hostVersion, model: turnCtx.model, bucket: turnCtx.bucket,
@@ -519,12 +726,18 @@ export function createDivertServer(cfg, opts = {}) {
 
     const deliver = (rec) => {
       try {
+        const deliverLayer = rec.verdict === 'blocked' ? 'provider' : rec.verdict === 'empty' ? 'transport' : 'model'
         events?.emit('turn.end', {
           turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket,
           modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
           finalArm: rec.arm, attempts: records.length, verdict: rec.verdict,
-          layer: rec.verdict === 'blocked' ? 'provider' : rec.verdict === 'empty' ? 'transport' : 'model',
+          layer: deliverLayer,
           partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
+        })
+        recordWidgetTurn({
+          model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+          template: turnCtx.template, mode: effectiveMode, startArm, finalArm: rec.arm, attempts: records.length,
+          verdict: rec.verdict, layer: deliverLayer, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: guardThinkHit, armTrace: guardTrace.slice(),
         })
         if (banner) {
           const inj = withBanner(rec.body, cfg)
@@ -543,17 +756,19 @@ export function createDivertServer(cfg, opts = {}) {
     for (let step = 0; step < order.length; step++) {
       const i = order[step]
       const baseArm = plan[i]
-      const arm = { ...baseArm, bucket: turnCtx.bucket, ...(thoughtGuardBoost ? { thoughtGuardBoost: true } : {}) }
+      const arm = { ...baseArm, bucket: turnCtx.bucket, urlPath: req.url, ...(thoughtGuardBoost ? { thoughtGuardBoost: true } : {}) }
       if (deadline && step > 0 && Date.now() >= deadline) { say('BUDGET-STOP arm=' + i); break }
       const timeoutMs = timeouts[i] || attemptTimeoutMs
       const attemptStart = Date.now()
       let shaped = body
+      let guardStepModel = turnCtx.model
       try {
         shaped = (effectiveMode === 'guard' && i === 0)
           ? body
           : shapeBody(body, sources, i, cfg, (s) => {
             if (i <= 1) say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`)
           }, plan.length, say, arm, policy)
+        guardStepModel = extractModel(req.url, parseBody(shaped)) || turnCtx.model
         if (i > 0 || step > 0) say('ARM ' + arm.id + ' timeout=' + timeoutMs)
       } catch (e) {
         say('SHAPE-ERROR arm=' + i + ' ' + e.message + ' -> 原样发')
@@ -580,6 +795,7 @@ export function createDivertServer(cfg, opts = {}) {
         }
       }
       if (!r) {
+        guardTrace.push(traceTag(i, 'empty', false, guardStepModel, turnCtx.model))
         events?.emit('attempt.end', {
           turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
           attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: 0,
@@ -589,6 +805,11 @@ export function createDivertServer(cfg, opts = {}) {
           events?.emit('turn.end', {
             turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
             finalArm: i, attempts: step + 1, verdict: 'empty', layer: 'transport', partial: false, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
+          })
+          recordWidgetTurn({
+            model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
+            template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
+            verdict: 'empty', layer: 'transport', latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: guardThinkHit,
           })
           res.writeHead(502); return res.end('upstream: ' + lastErr.message)
         }
@@ -601,6 +822,7 @@ export function createDivertServer(cfg, opts = {}) {
           verdict: 'blocked', hasDeliverable: false, textLength: r.body ? r.body.length : 0,
         }
         records.push(rec)
+        guardTrace.push(traceTag(i, 'blocked', false, guardStepModel, turnCtx.model))
         events?.emit('attempt.end', {
           turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
           attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status,
@@ -618,6 +840,7 @@ export function createDivertServer(cfg, opts = {}) {
       if (ev.laziness?.lazy) say('PRECISION-LAZY arm=' + i + ' markers=' + ev.laziness.markers.slice(0, 2).join(','))
       if (ev.stalled) say('STALL arm=' + i + ' len=' + ev.visible.length)
       const taInfo = ev.thinkAbort.abort ? thinkAbortDetail(ev) : null
+      if (taInfo?.hit) guardThinkHit = taInfo.hit
       if (ev.thinkAbort.abort) {
         say('THINK-ABORT arm=' + i + ' reason=' + ev.thinkAbort.reason + (taInfo.hit ? ' hit=' + JSON.stringify(taInfo.hit) : '') + (taInfo.excerpt ? ' excerpt=' + JSON.stringify(taInfo.excerpt) : ''))
       }
@@ -626,6 +849,7 @@ export function createDivertServer(cfg, opts = {}) {
         verdict: ev.verdict, hasDeliverable: ev.hasDeliverable, textLength: ev.textLength, verdictObj: ev.verdictObj,
       }
       records.push(rec)
+      guardTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort, guardStepModel, turnCtx.model))
       say(`PASS-GATE arm=${i} verdict=${ev.verdict} len=${ev.textLength}${ev.blockedBody ? ' inband' : ''}${ev.noVisible ? ' noVisible' : ''}`)
 
       scheduler.recordOutcome({

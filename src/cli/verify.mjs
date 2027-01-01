@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { loadProfile } from '../host/profile.mjs'
 import { verifyBinary } from '../host/verify.mjs'
 import { planEdits } from '../host/anchors.mjs'
+import * as skills from '../layers/skills.mjs'
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
 
@@ -41,6 +42,10 @@ export async function run(cfg, { flags, opts }) {
       ran: run.filter((r) => r.ok).length, total: run.length, drift, dead,
     }
   }
+  if (!layer || layer === 'skills') {
+    const st = skills.status(cfg)
+    out.layers.skills = { clean: st.pending === 0, ...st }
+  }
   const okDone = Object.values(out.layers).every((l) => l.clean)
   if (flags.json) { console.log(JSON.stringify(out, null, 2)); return okDone ? EXIT.OK : EXIT.ACTION }
 
@@ -53,6 +58,11 @@ export async function run(cfg, { flags, opts }) {
     }
     if (name === 'ide') {
       console.log(`ide: ${r.clean ? 'clean' : 'DIRTY'}  local=${r.local}  badge=${r.badged}  unpacked=${r.unpacked}  原件=${r.hasOrig}`)
+      for (const n of r.notes || []) console.log('   - ' + n)
+      continue
+    }
+    if (name === 'skills') {
+      console.log(`skills: ${r.clean ? 'clean' : 'DIRTY'}  已装=${r.installed.length}/${r.expected}  ${r.bytes}B  旧装甲=${r.legacy.length}`)
       for (const n of r.notes || []) console.log('   - ' + n)
       continue
     }

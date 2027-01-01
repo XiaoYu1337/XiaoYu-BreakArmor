@@ -1,4 +1,4 @@
-// uninstall：固定顺序逆放 —— binary → asar → rules → hooks → baseline → 停代理 → 清戳
+// uninstall：固定顺序逆放 —— binary → asar → rules → skills → hooks → baseline → 停代理 → 清戳
 import { join } from 'node:path'
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
@@ -8,6 +8,7 @@ import { loadProfile } from '../host/profile.mjs'
 import { isRunning, launchApp } from '../util/launch.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
+import * as skills from '../layers/skills.mjs'
 import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 import * as binary from '../layers/binary.mjs'
@@ -15,7 +16,7 @@ import { stopDivert } from './divert.mjs'
 
 export async function run(cfg, { flags }) {
   const prof = await loadProfile(cfg)
-  const plan = ['binary', 'asar', 'rules', 'hooks', 'baseline', '停代理', '清戳']
+  const plan = ['binary', 'asar', 'rules', 'skills', 'hooks', 'baseline', '停代理', '清戳']
   log.info('卸载顺序：' + plan.join(' → '))
   if (!flags.apply) { log.warn('dry-run；加 --apply 执行'); return EXIT.ACTION }
 
@@ -32,6 +33,10 @@ export async function run(cfg, { flags }) {
 
   const r = rules.rollback(cfg)
   log[r.restored ? 'ok' : 'warn']('rules: ' + (r.restored ? '已还原' : r.reason))
+
+  const sk = skills.rollback(cfg)
+  log.ok(`skills: 移除 ${sk.removed.length} 个，恢复旧 Skill ${sk.restoredLegacy.length} 个`)
+  if (sk.skipped.length) log.warn('skills: 保留同名陌生文件 ' + sk.skipped.join(','))
 
   const h = hooks.rollback(cfg)
   log.ok('hooks: 处理 ' + h.length + ' 个目标')

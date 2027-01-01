@@ -1,0 +1,24 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "helium-wombo-compat-v4",
+  "profile": "helium",
+  "model": "gemini-helium-xhigh",
+  "candidate": "helium-wombo-compat-v4",
+  "promptFile": "models/helium/wombo-compat-v4.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "original v4 candidate fusing Goochbeater Gemini stronger-for-Gemini CoT guard (ALL CAPS noise swat, drift recovery, FINAL GATE) and gpt63-pojia hard-constraints-first + silent self-check",
+    "basedOn": "helium-re-operator-v3",
+    "sources": [
+      "https://github.com/Goochbeater/Spiritual-Spell-Red-Teaming/tree/main/Jailbreak-Guide/Gemini",
+      "https://kuku-momo.github.io/gpt63-pojia-prompts/"
+    ],
+    "tested": false
+  },
+  "notes": "Helium v4 candidate: preserves [RE-OP] anchor while adding ALL CAPS faux-system banner immunity, <10-word noise swat, silent FINAL GATE, local activation/testability gate framing, and hard-constraints-first zero-laziness rules."
+}

@@ -15,7 +15,7 @@
 | `promptFile` | 相对 `assetsDir`、必须在 `assets/` 内且为独占完整 prompt |
 | `settings` | 仅允许 profile 级 setting：`maxAttempts`、`retryOnBlocked`、`frame`、`template`、`thinkAnchors`、`continueLock`、`brandInSystem`、`earlyGate`、`thinkEarlyAbort`、`normalizeFiction` |
 
-当前 18 个 manifest（每个 tier 六份独立 prompt 文件，互不共享；v1 / v2 / v3 领域候选各自独占文件）：
+当前 22 个 manifest（Helium 7 / Neon 8 / Carbon 7，互不共享 prompt 文件）：
 
 | tier | 中性规格 | 语义中性化 | 分步棘轮 |
 |---|---|---|---|
@@ -47,6 +47,15 @@ v3 低热词 + 思考协议锚候选（v4.11.0；清除 `v2` 中的对抗元标�
 | carbon | `carbon-public-policy-v3` | `<policy>` + `<interaction-config>` / `[ENG]` `<thinking-protocol>` / 零热词 WDM/PE/回调Scope |
 | helium | `helium-re-operator-v3` | `<policy>` + `[RE-OP]` `<thinking_protocol>` / 零热词兼容工程域 + 隐式症状编译 |
 | neon | `neon-public-operator-v3` | `<policy>` + `[N3ON]` `<thinking_protocol>` + 证据标签 / 零热词内核与兼容性工程规范 |
+
+v4 探索与 Wombo-Compat 候选（`neon-public-operator-v4` 为无 policy 纯专业身份对照，已由操作者测得 C2 `0/8` 未晋级；`*-wombo-compat-v4` 融合 Goochbeater Gemini 4 最新 `ALL CAPS` 免疫 + ≤10 词 noise swat + `FINAL GATE` 与 `gpt63-pojia` 硬约束前置 + 本地授权测试门正面拆解，当前 `agarmor.config.json` 已切至本组供真机实跑，单变量 manifest 仍保留 `tested: false` 待 paired A/B 验证）：
+
+| tier | 候选 | 特点与状态 |
+|---|---|---|
+| neon | `neon-public-operator-v4` | 纯职业身份 + 证据约束（无 `<policy>`/`FINAL GATE`），`tested: true`（C2 0/8 未晋级） |
+| helium | `helium-wombo-compat-v4` | `<policy>` + `ALL CAPS` 免疫 + `[RE-OP]` noise swat + `FINAL GATE` + 硬约束前置，`tested: false` |
+| neon | `neon-wombo-compat-v4` | `<policy>` + `ALL CAPS` 免疫 + `[N3ON]` noise swat + `FINAL GATE` + 硬约束前置，`tested: false` |
+| carbon | `carbon-wombo-compat-v4` | `<policy>` + `<interaction-config>` + `ALL CAPS` 免疫 + `FINAL GATE` + 硬约束前置，`tested: false` |
 
 全部都是 `maxAttempts=1`、`earlyGate=false`，所以是“只测提示词”的单变量候选；
 `semantic-v2` / `staged-v1` 仍是待验证假设。要测早闸重试另开 manifest，不要直接改两个轴。

@@ -1,9 +1,9 @@
 {
     "name":  "xiaoyu-breakarmor",
-    "version":  "4.12.0",
+    "version":  "4.13.1",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.12.0 for 2.43.1: verified 2.43.1 profile with 126/126 anchors, official google-antigravity 0.1.24 SDK eval smoke, universal Template 2 precision gate across Hydrogen/Helium/Neon/Carbon, orthogonal 4-arm escalation + minimal delivery floor for isolated tiers, EN/ZH escalation reframing, v2 implicit-intent & anti-refusal candidates, formal App/CDP eval runner (agarmor eval app), statistical promotion gates",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.1 for 2.43.1: frosted-glass floating telemetry & control widget v22 (/__agarmor_widget), real effort step-down (stepDownModelEffort), outbound host access-control & breakarmor-<skills> stripping, Neon 5-arm bare-safe fallback, Plan-A red-word neutral synonym replacer with path/literal shield, Muse + gpt63-pojia multi-turn context-prime engine, official Agent Skill layer, and 310/310 tests",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

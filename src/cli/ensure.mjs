@@ -11,10 +11,11 @@ import * as scrub from '../layers/scrub.mjs'
 import { cooling, remainingMs } from '../state/settle.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
+import * as skills from '../layers/skills.mjs'
 import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 
-const SOFT = { baseline, rules, hooks }
+const SOFT = { baseline, rules, skills, hooks }
 
 export function run(cfg, { flags }) {
   let prof = loadProfile(cfg)

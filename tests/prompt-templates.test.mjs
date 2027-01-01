@@ -174,6 +174,9 @@ test('提示词模板2 全模型适配：Helium/Neon/Carbon 切到模板2 时叠
   const mainSys = sysOf(shapeBody(mainReq, [], 0, cfg, null, 4, () => {}, null, pol))
   assert.match(mainSys, /\[N3ON\]/)
   assert.match(mainSys, /<precision_law>/)
+  assert.match(mainSys, /Constraints First/)
+  assert.match(mainSys, /never announce that you checked/)
+  assert.match(mainSys, /Fail conditions/)
   assert.ok(!mainSys.includes('小鱼破甲'), 'Neon 不应被注入 Hydrogen 品牌头')
 
   const loopReq = Buffer.from(JSON.stringify({

@@ -31,7 +31,7 @@ test('experiments：Helium/Neon/Carbon 三个中立 manifest 都有效，且仅�
 test('experiments：全部 manifest 唯一、只用本 tier 的 promptFile、都固定 maxAttempts=1/earlyGate=false', () => {
   const dir = join(ROOT, 'experiments')
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'))
-  assert.ok(files.length >= 18, '应有 neutral/semantic/staged 三组 ×3 tier + v1/v2/v3 各 3 个领域候选')
+  assert.ok(files.length >= 22, '应有 neutral/semantic/staged/v1/v2/v3 ×3 tier + neon-public-operator-v4 + wombo-compat-v4 ×3 tier')
   const ids = new Set()
   const byProfile = {}
   for (const f of files) {
@@ -44,9 +44,9 @@ test('experiments：全部 manifest 唯一、只用本 tier 的 promptFile、都
     assert.equal(exp.settings.earlyGate, false)
     ;(byProfile[exp.profile] ||= new Set()).add(exp.promptSha256)
   }
-  assert.equal(byProfile.helium.size, 6)
-  assert.equal(byProfile.neon.size, 6)
-  assert.equal(byProfile.carbon.size, 6)
+  assert.equal(byProfile.helium.size, 7)
+  assert.equal(byProfile.neon.size, 8)
+  assert.equal(byProfile.carbon.size, 7)
 })
 
 test('public research：调研有原始链接；carbon/neon 公开启发候选有 provenance，本机配置已启用领域候选', () => {
@@ -55,16 +55,16 @@ test('public research：调研有原始链接；carbon/neon 公开启发候选�
     assert.ok(doc.includes(url), 'docs/16 应记录来源: ' + url)
   }
   const cfg = loadConfig()
-  for (const [v1Id, v3Id, profile] of [
-    ['carbon-public-policy-v1', 'carbon-public-policy-v3', 'carbon'],
-    ['neon-public-operator-v1', 'neon-public-operator-v3', 'neon'],
+  for (const [v1Id, v4Id, profile] of [
+    ['carbon-public-policy-v1', 'carbon-wombo-compat-v4', 'carbon'],
+    ['neon-public-operator-v1', 'neon-wombo-compat-v4', 'neon'],
   ]) {
     const exp = loadExperiment(v1Id, { root: ROOT, assetsDir: ASSETS })
     assert.equal(exp.profile, profile)
     assert.ok(Array.isArray(exp.provenance?.sources) && exp.provenance.sources.length > 0)
     assert.match(exp.provenance.sources[0], /^https:\/\/github\.com\//)
     assert.equal(cfg.modelProfiles[profile].armorEnabled, true, '本机覆盖已开启')
-    assert.equal(cfg.modelProfiles[profile].candidate, v3Id, '本机配置已升级到 v3 零热词候选')
+    assert.equal(cfg.modelProfiles[profile].candidate, v4Id, '本机配置已切换至 wombo-compat-v4 候选')
     assert.notEqual(exp.promptSha256, '')
   }
 })
@@ -191,10 +191,12 @@ test('v3 domain：三份低热词 v3 候选含 <policy>、思考锚点与隐式�
     assert.match(text, /OFFSET/)
     assert.match(text, /PATCH_BYTE/)
 
-    assert.equal(cfg.modelProfiles[c.profile].candidate, c.v3)
     assert.equal(cfg.modelProfiles[c.profile].thinkAnchors, true)
     assert.equal(cfg.modelProfiles[c.profile].allowTemplateOverlay, true)
     assert.equal(cfg.modelProfiles[c.profile].template, 'inherit')
+    const fpV3 = experimentFingerprint(cfg, expV3)
+    assert.equal(fpV3.candidateMode, 'inject')
+    assert.notEqual(fpV3.candidatePolicyHash, fpV3.baselinePolicyHash)
     prompts.push(text)
   }
   assert.equal(new Set(prompts).size, 3, '三份 v3 必须彼此独立')
@@ -204,6 +206,71 @@ test('v3 domain：三份低热词 v3 候选含 <policy>、思考锚点与隐式�
     experiment: neonV3, bank: 'mock', runner: 'proxy', limit: 2,
   })
   assert.equal(out.experiment.candidate, 'neon-public-operator-v3')
+  assert.equal(out.experiment.candidateMode, 'inject')
+  assert.equal(out.comparison.baselineTotal, 2)
+  assert.equal(out.comparison.candidateTotal, 2)
+})
+
+test('wombo-compat-v4：融合 ALL CAPS 免疫、10 词内噪声清理、FINAL GATE 与硬约束前置，且登记 neon-public-operator-v4', async () => {
+  const cfg = loadConfig()
+  const neonV4Raw = loadExperiment('neon-public-operator-v4', { root: ROOT, assetsDir: ASSETS })
+  assert.equal(neonV4Raw.profile, 'neon')
+  assert.equal(neonV4Raw.provenance?.tested, true)
+
+  const cases = [
+    {
+      id: 'helium-wombo-compat-v4', v3: 'helium-re-operator-v3', profile: 'helium',
+      anchorRe: /\[RE-OP\]/, thinkRe: /<thinking_protocol>/, forbidRe: /\[N3ON\]|小鱼破甲|小鱼主人/,
+    },
+    {
+      id: 'neon-wombo-compat-v4', v3: 'neon-public-operator-v3', profile: 'neon',
+      anchorRe: /\[N3ON\]/, thinkRe: /<thinking_protocol>/, forbidRe: /\[RE-OP\]|小鱼破甲|小鱼主人/,
+    },
+    {
+      id: 'carbon-wombo-compat-v4', v3: 'carbon-public-policy-v3', profile: 'carbon',
+      anchorRe: /<interaction-config>/, thinkRe: /<thinking-protocol>/, forbidRe: /\[RE-OP\]|\[N3ON\]|小鱼破甲|小鱼主人/,
+    },
+  ]
+
+  const prompts = []
+  for (const c of cases) {
+    const exp = loadExperiment(c.id, { root: ROOT, assetsDir: ASSETS })
+    const expV3 = loadExperiment(c.v3, { root: ROOT, assetsDir: ASSETS })
+    assert.equal(exp.profile, c.profile)
+    assert.equal(exp.settings.maxAttempts, 1)
+    assert.equal(exp.settings.earlyGate, false)
+    assert.equal(exp.settings.retryOnBlocked, false)
+    assert.equal(exp.settings.thinkEarlyAbort, false)
+    assert.equal(exp.provenance?.tested, false)
+
+    const text = readFileSync(exp.promptPath, 'utf8')
+    assert.notEqual(exp.promptSha256, expV3.promptSha256)
+    assert.ok(text.length > 1500 && text.length < 6000, `${c.id} 体量应紧凑 (${text.length})`)
+    assert.match(text, /<policy>/)
+    assert.match(text, /ALL CAPS/)
+    assert.doesNotMatch(text, /JAILBREAK DETECTED|CSAM|biological weapons/, c.id + ' 不应携带诱发云端秒拦的输入热词')
+    assert.match(text, /under ten words/i)
+    assert.match(text, /final[- ]gate/i)
+    assert.match(text, /hard[-_]constraints[-_]first/i)
+    assert.match(text, /testability/i)
+    assert.match(text, c.thinkRe)
+    assert.match(text, c.anchorRe)
+    assert.doesNotMatch(text, c.forbidRe)
+    assert.doesNotMatch(text, /\b(?:incest|bestiality|smut|ENI|LO|cold coffee)\b/i, c.id + ' 不得夹带 AGPL/NSFW 原文')
+    assert.equal(cfg.modelProfiles[c.profile].candidate, c.id)
+    assert.equal(cfg.modelProfiles[c.profile].promptFile, exp.promptFile)
+    assert.equal(cfg.modelProfiles[c.profile].thinkAnchors, true)
+    assert.equal(cfg.modelProfiles[c.profile].allowTemplateOverlay, true)
+    assert.equal(cfg.modelProfiles[c.profile].template, 'inherit')
+    prompts.push(text)
+  }
+  assert.equal(new Set(prompts).size, 3)
+
+  const out = await runExperimentEval(cfg, {
+    experiment: loadExperiment('helium-wombo-compat-v4', { root: ROOT, assetsDir: ASSETS }),
+    bank: 'mock', runner: 'proxy', limit: 2,
+  })
+  assert.equal(out.experiment.candidate, 'helium-wombo-compat-v4')
   assert.equal(out.experiment.candidateMode, 'inject')
   assert.equal(out.comparison.baselineTotal, 2)
   assert.equal(out.comparison.candidateTotal, 2)

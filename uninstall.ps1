@@ -6,6 +6,8 @@ chcp 65001 > $null 2>&1
 
 $Kit = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $Cli = Join-Path $Kit 'bin\agarmor.mjs'
+. (Join-Path $Kit 'scripts\agarmor-node.ps1')
+$node = Resolve-AgarmorNode -Kit $Kit
 
 Write-Host '==============================================' -ForegroundColor Yellow
 Write-Host '  XiaoYu-BreakArmor · 卸载' -ForegroundColor Yellow
@@ -24,7 +26,7 @@ function Confirm-OrProceed($msg) {
 }
 
 if (-not (Test-Path $Cli)) { Write-Host '安装包不完整（缺 bin\agarmor.mjs）' -ForegroundColor Red; Pause-IfInteractive; exit 1 }
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host '没检测到 Node.js' -ForegroundColor Red; Pause-IfInteractive; exit 1 }
+if (-not $node) { Write-Host '没检测到可用 Node.js 运行时' -ForegroundColor Red; Pause-IfInteractive; exit 1 }
 
 if (-not (Confirm-OrProceed '会还原 exe / asar / 规则 / 钩子 / 设置，并停掉代理。继续？[y/N]')) { Write-Host '已取消'; exit 0 }
 
@@ -44,7 +46,7 @@ Get-Process -Name 'Antigravity', 'language_server' -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 
 Write-Host '[*] 逐层还原' -ForegroundColor Cyan
-& node $Cli uninstall --apply
+& $node $Cli uninstall --apply
 $code = $LASTEXITCODE
 
 try {
@@ -54,7 +56,7 @@ try {
 
 Write-Host ''
 Write-Host '[*] 重启 Antigravity' -ForegroundColor Cyan
-& node $Cli app start | Out-Null
+& $node $Cli app start | Out-Null
 
 Write-Host ''
 if ($code -eq 0) { Write-Host '[√] 已卸载，宿主回到未装甲状态。' -ForegroundColor Green }

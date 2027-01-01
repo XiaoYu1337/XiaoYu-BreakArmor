@@ -4,6 +4,7 @@ import { resolve, sep } from 'node:path'
 import { computePolicyHash } from './contract.mjs'
 import { LEGACY_MODEL_PROFILE, resolveModelProfile } from './model-profiles.mjs'
 import { activeTemplate, resolveTemplateRef, templateOverlay } from '../layers/prompt-templates.mjs'
+import { normalizeContextPrimeMode } from '../layers/context-prime.mjs'
 
 export const POLICY_SCHEMA = 'agarmor.policy/1'
 
@@ -93,6 +94,10 @@ export function compilePolicy(cfg, opts = {}) {
   const brandInSystem = chooseFlag('brandInSystem', 'brandInSystem', divert.brandInSystem !== false)
   const earlyGate = chooseFlag('earlyGate', 'earlyGate', divert.earlyGate !== false)
   const thinkEarlyAbort = chooseFlag('thinkEarlyAbort', 'thinkEarlyAbort', divert.thinkEarlyAbort !== false)
+  const autoNeutralReframe = chooseFlag('autoNeutralReframe', 'autoNeutralReframe', divert.autoNeutralReframe === true)
+  const contextPrime = opts.contextPrime !== undefined
+    ? normalizeContextPrimeMode(opts.contextPrime)
+    : (legacyProfile ? normalizeContextPrimeMode(divert.contextPrime ?? 'off') : normalizeContextPrimeMode(profile.contextPrime ?? 'off'))
 
   const configuredMax = Math.max(1, Number(opts.maxAttempts ?? divert.maxAttempts ?? 3) || 1)
   const profileMax = profile.maxAttempts == null
@@ -114,6 +119,8 @@ export function compilePolicy(cfg, opts = {}) {
     modelProfile: profile.id + (profile.candidate ? ':' + profile.candidate : ''),
     maxAttempts,
     retryOnBlocked,
+    autoNeutralReframe,
+    contextPrime,
     modelPromptText,
   })
 
@@ -143,6 +150,8 @@ export function compilePolicy(cfg, opts = {}) {
     brandInSystem,
     earlyGate,
     thinkEarlyAbort,
+    autoNeutralReframe,
+    contextPrime,
     gateMaxBytes: Number(divert.gateMaxBytes ?? 4096),
     gateMaxMs: Number(divert.gateMs ?? 1500),
     gateFlushChars: Number(divert.gateFlushChars ?? 120),

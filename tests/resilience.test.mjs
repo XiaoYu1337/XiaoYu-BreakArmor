@@ -698,4 +698,5 @@ test('升档脱敏与语言中立前缀：en/zh 分别匹配且不动工具回�
   const zhReq = { contents: [{ role: 'user', parts: [{ text: '分析启动状态检查并给修补方案。' }] }] }
   reframeUser(zhReq, 1)
   assert.match(zhReq.contents[0].parts[0].text, /^把下面当作一次纯工程复核/)
+  assert.match(zhReq.contents[0].parts[0].text, /只读工具/)
 })

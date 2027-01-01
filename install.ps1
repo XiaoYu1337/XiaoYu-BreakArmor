@@ -6,6 +6,8 @@ chcp 65001 > $null 2>&1
 
 $Kit = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $Cli = Join-Path $Kit 'bin\agarmor.mjs'
+. (Join-Path $Kit 'scripts\agarmor-node.ps1')
+$node = Resolve-AgarmorNode -Kit $Kit
 
 function Pause-IfInteractive($msg = '按回车退出') {
   # 非交互（CI / 管道 / 脚本里调用）时 Read-Host 会一直挂着，别让它卡死
@@ -31,16 +33,15 @@ Write-Host '==============================================' -ForegroundColor Gre
 Write-Host ''
 
 # 1) 预检：Node
-$node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) {
   Fail '没检测到 Node.js（需要 20 或更新）。' '装完 Node 再重跑本安装：https://nodejs.org/zh-cn/download'
 }
-$ver = & node -v
+$ver = & $node -v
 if ([int](($ver -replace '^v','') -split '\.')[0] -lt 20) { Fail ('Node 版本太旧：' + $ver) '需要 20+，请升级后重跑。' }
 if (-not (Test-Path $Cli)) { Fail ('安装包不完整，缺 ' + $Cli) '重新解压完整的压缩包。' }
 
 # 2) 预检：宿主
-$probe = & node $Cli host probe --json 2>$null | Out-String
+$probe = & $node $Cli host probe --json 2>$null | Out-String
 if (-not $probe) { Fail '探测宿主失败。' '确认已安装 Antigravity 并至少启动过一次。' }
 $info = $probe | ConvertFrom-Json
 if (-not $info.version) { Fail '没找到 Antigravity 安装目录。' '先用官方安装包装好并启动一次，再回来重跑。' }
@@ -82,15 +83,15 @@ if ($running.Count -gt 0) {
 # 4) 安装（分层，失败即停）
 Write-Host ''
 Write-Host '[*] 开始安装（规则 / 钩子 / 端点改道 / 角标 / 判官补丁 / 冻结更新器）' -ForegroundColor Cyan
-& node $Cli install --apply --force
+& $node $Cli install --apply --force
 if ($LASTEXITCODE -ne 0) { Fail '安装过程中有层没打上（看上面输出）。' '可以直接重跑本安装，已对齐的层会自动跳过。' }
 
 # 5) 起代理：这里是硬前置——asar 已经指向本机，代理不活就等于掉登录
-& node $Cli divert start
+& $node $Cli divert start
 if ($LASTEXITCODE -ne 0) {
   Write-Host ''
   Write-Host '[!] 代理没起来，先把 asar 还原成官方原件（宁可掉装甲，也不掉登录）' -ForegroundColor Yellow
-  & node $Cli rollback --layer=ide --apply | Out-Null
+& $node $Cli rollback --layer=ide --apply | Out-Null
   Fail '本地代理启动失败，已回滚改道以免账号登不上。' '重跑本安装；仍失败就 卸载.cmd 并反馈日志 logs\divert.log。'
 }
 
@@ -132,19 +133,19 @@ try {
 # 6) 启动并验证
 Write-Host ''
 Write-Host '[*] 启动 Antigravity 并自检' -ForegroundColor Cyan
-& node $Cli app start --cdp=9222 | Out-Null
+& $node $Cli app start --cdp=9222 | Out-Null
 Start-Sleep -Seconds 22
 
 # 只以 verify 判定安装成败：verify 查的是 exe/asar 补丁是否真的落对了。
 # 角标要靠页面渲染，首次启动常常还没好，一次查不到不算装坏，提示用户稍后自查即可。
-& node $Cli verify
+& $node $Cli verify
 $vcode = $LASTEXITCODE
 
 $bcode = 1
 if ($vcode -eq 0) {
   Write-Host '[*] 查角标（页面刚起，可能要等一下）' -ForegroundColor DarkGray
   for ($i = 1; $i -le 2; $i++) {
-    & node $Cli badge check
+& $node $Cli badge check
     $bcode = $LASTEXITCODE
     if ($bcode -eq 0) { break }
     if ($i -lt 2) { Start-Sleep -Seconds 10 }

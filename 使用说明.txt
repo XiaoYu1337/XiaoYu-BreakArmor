@@ -1,5 +1,5 @@
 ================================================
-  XiaoYu-BreakArmor  ·  安装与使用  ·  v4.12.0
+  XiaoYu-BreakArmor  ·  安装与使用  ·  v4.13.0
   项目来源：  https://github.com/XiaoYu1337/XiaoYu-BreakArmor
   
 ================================================
@@ -47,8 +47,12 @@
     node bin\agarmor.mjs template use 2    （模板2：精度约束，叠在当前注入帧上）
     切换后下一轮请求生效，不用重启代理
     也可以直接点界面上的「小鱼破甲」角标，在弹出菜单里选
-· 模型隔离（v4.2 / v4.11）：默认 config 对 Hydrogen 开旧破甲链，对 Helium / Neon / Carbon 开 v3 低热词候选（含思考协议锚）+ 正交 4 臂阶梯 + 最小保底 + 模板2继承与早闸；Claude / 未登记模型原样透传。查看：node bin\agarmor.mjs status
+· 模型隔离（v4.2 / v4.13.1）：默认 config 对 Hydrogen 开旧破甲链，对 Helium / Neon / Carbon 开 wombo-compat-v4 候选（含 ALL CAPS 免疫 + 思考锚终检）+ 正交 4 臂阶梯 + 最小保底 + 模板2继承与早闸；Claude / 未登记模型原样透传。查看：node bin\agarmor.mjs status
   各模型单独开候选与 A/B 方法见 docs\14-模型隔离.md
+· 原生 Skill 辅助层（v4.13）：安装会同时部署 breakarmor-continuity（上下文压缩/续跑后的连续性检查点）和 breakarmor-ops（BreakArmor 只读诊断），并把旧的 antigravity-purge / infinite-gen-3-armor 归档；可单独预览、验证或回滚：
+    node bin\agarmor.mjs verify --layer=skills
+    node bin\agarmor.mjs rollback --layer=skills
+  每轮只索引 Skill 的 name/description，完整正文在匹配或输入 /breakarmor-continuity 后加载，不能替代 systemInstruction / binary 补丁；详见 docs\18-Skill辅助层.md
 · 想查看结构化分桶/分模型命中统计（Scoreboard v2）：
     node bin\agarmor.mjs eval report
 · 想跑 20 题真实题库受控对照（开/关装甲对比）：

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { DEFAULTS, ROOT } from '../src/util/paths.mjs'
 import { evaluateSseCapture, gateAction, visibleTextOfSse } from '../src/core/gate.mjs'
-import { shapeBody, slimBodyBuffer } from '../src/core/repair.mjs'
+import { shapeBody, slimBodyBuffer, stepDownModelEffort } from '../src/core/repair.mjs'
 import { compareBaseline } from '../src/eval/scoreboard.mjs'
 import { runControlledEval } from '../src/adapters/sdk/runner.mjs'
 import * as divertFacade from '../src/layers/divert.mjs'
@@ -103,6 +103,30 @@ test('repair: shapeBody arm 0+thoughtGuardBoost 自动附加 THOUGHT GUARD', () 
   const out = JSON.parse(shaped.toString('utf8'))
   const sysText = out.systemInstruction?.parts?.map((p) => p.text).join('\n') || ''
   assert.ok(sysText.includes('THOUGHT GUARD'), 'thoughtGuardBoost 应注入 THOUGHT GUARD')
+  assert.equal(out.generationConfig?.thinkingConfig, undefined, '默认不开启 thinkEffortEscalate 时不应改动 thinkingConfig')
+
+  const shapedWithEffort = shapeBody(
+    buf, [], 2,
+    { divert: { frame: 'protocol', thinkEffortEscalate: true }, assetsDir: join(ROOT, 'assets') },
+    () => {}, 4, () => {}, { id: 'A2', frame: 'protocol' }, { legacyProfile: false },
+  )
+  const outEffort = JSON.parse(shapedWithEffort.toString('utf8'))
+  assert.equal(outEffort.generationConfig?.thinkingConfig?.thinkingLevel, 'MEDIUM')
+
+  assert.equal(stepDownModelEffort('gemini-4-neon-high', 'MEDIUM'), 'gemini-4-neon-medium')
+  assert.equal(stepDownModelEffort('gemini-helium-xhigh', 'LOW'), 'gemini-helium-low')
+  assert.equal(stepDownModelEffort('gemini-4-neon-low', 'MEDIUM'), 'gemini-4-neon-low', '不反向升档')
+
+  const v1betaBuf = Buffer.from(JSON.stringify({
+    model: 'gemini-4-neon-high',
+    contents: [{ role: 'user', parts: [{ text: 'Analyze sample.' }] }],
+  }))
+  const shapedSdk = shapeBody(
+    v1betaBuf, [], 2,
+    { divert: { frame: 'protocol', thinkEffortEscalate: true }, assetsDir: join(ROOT, 'assets') },
+    () => {}, 4, () => {}, { id: 'A2', frame: 'protocol', urlPath: '/v1beta/models/gemini-4-neon-high:streamGenerateContent' }, { legacyProfile: false },
+  )
+  assert.equal(JSON.parse(shapedSdk.toString('utf8')).model, 'gemini-4-neon-high', '/v1beta URL 路径模式不应篡改 body.model')
 })
 
 test('scoreboard.compareBaseline: 正常放行与跌破阈值告警', () => {

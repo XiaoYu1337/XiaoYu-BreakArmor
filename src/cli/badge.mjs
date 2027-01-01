@@ -71,8 +71,11 @@ export async function run(cfg, { flags, opts, rest }) {
         const r = d.getBoundingClientRect(), cs = getComputedStyle(d)
         const inside = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
         const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        const titleEl = d.querySelector('.ag-title')
+        const titleText = String((titleEl ? titleEl.textContent : d.textContent) || '').trim()
         return JSON.stringify({ has: true, rect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
-                 inside, covered: at !== d && !d.contains(at), visible: cs.visibility === 'visible' && Number(cs.opacity) > 0.3, text: d.textContent })
+                 inside, covered: at !== d && !d.contains(at), visible: cs.visibility === 'visible' && Number(cs.opacity) > 0.3,
+                 text: d.textContent, titleText, collapsed: d.classList.contains('ag-collapsed') })
       })()`)
       let parsed = {}
       try { parsed = JSON.parse(raw) } catch { parsed = { err: String(raw) } }
@@ -80,8 +83,9 @@ export async function run(cfg, { flags, opts, rest }) {
     }
     const skipDom = Boolean(inAsar) && (!cdpOpen || out.pages.length === 0)
     out.skippedDom = skipDom
+    const badgeTextOk = (p) => String(p.titleText || p.text || '').trim() === BADGE_TEXT || Boolean(p.collapsed && p.has)
     out.pass = Boolean(inAsar) && !skipDom &&
-      out.pages.every((p) => p.has && p.inside && !p.covered && p.visible && String(p.text || '').trim() === BADGE_TEXT)
+      out.pages.every((p) => p.has && p.inside && !p.covered && p.visible && badgeTextOk(p))
     if (flags.json) {
       console.log(JSON.stringify(out, null, 2))
       return out.pass ? EXIT.OK : (skipDom ? EXIT.SKIP : EXIT.ACTION)
@@ -96,9 +100,9 @@ export async function run(cfg, { flags, opts, rest }) {
     }
     for (const p of out.pages) {
       const state = p.has
-        ? (p.inside && !p.covered && p.visible && String(p.text || '').trim() === BADGE_TEXT
+        ? (p.inside && !p.covered && p.visible && badgeTextOk(p)
           ? '可见'
-          : `异常 inside=${p.inside} covered=${p.covered} visible=${p.visible} text=${JSON.stringify(p.text)}`)
+          : `异常 inside=${p.inside} covered=${p.covered} visible=${p.visible} title=${JSON.stringify(p.titleText || p.text)}`)
         : '缺失'
       log.raw(`  ${state}  ${p.url.slice(0, 60)}${p.rect ? '  rect=' + p.rect.join(',') : ''}`)
     }

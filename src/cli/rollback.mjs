@@ -3,6 +3,7 @@ import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
+import * as skills from '../layers/skills.mjs'
 import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 import * as binary from '../layers/binary.mjs'
@@ -10,7 +11,7 @@ import { loadProfile } from '../host/profile.mjs'
 
 export async function run(cfg, { opts }) {
   const layers = String(opts.layer || '').split(',').map((s) => s.trim()).filter(Boolean)
-  if (!layers.length) { log.error('--layer=baseline|rules|hooks（binary/ide 见 S4）'); return EXIT.FATAL }
+  if (!layers.length) { log.error('--layer=baseline|rules|skills|hooks（binary/ide 见 S4）'); return EXIT.FATAL }
   let worst = EXIT.OK
   for (const name of layers) {
     if (name === 'baseline') {
@@ -21,6 +22,10 @@ export async function run(cfg, { opts }) {
       const r = rules.rollback(cfg)
       log[r.restored ? 'ok' : 'warn'](`rules: ${r.restored ? '已还原' : r.reason}`)
       if (!r.restored) worst = Math.max(worst, EXIT.ACTION)
+    } else if (name === 'skills') {
+      const r = skills.rollback(cfg)
+      log[r.restored ? 'ok' : 'warn'](`skills: 移除 ${r.removed.length} 个，恢复旧 Skill ${r.restoredLegacy.length} 个`)
+      if (r.skipped.length) log.warn('skills: 保留同名陌生文件 ' + r.skipped.join(','))
     } else if (name === 'hooks') {
       const out = hooks.rollback(cfg)
       log.ok(`hooks: 处理 ${out.length} 个目标`)

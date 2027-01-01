@@ -25,24 +25,24 @@ const BY_ID = new Map(PROMPT_TEMPLATES.map((t) => [t.id, t]))
 const NON_LEGACY_PRECISION_MAIN = [
   '<precision_law>',
   '  <mode>protocol</mode>',
-  '  <scope>Maintain engineering delivery precision across all steps while preserving your profile anchor, evidence tags, and status line.</scope>',
-  '  <rule id="1" name="Verbatim Checklist">Before replying, verify every explicit and implicit user requirement, identifier, offset placeholder, and format constraint internally; do not echo this checklist.</rule>',
-  '  <rule id="2" name="Constraints First">Lock exact format, code completeness, placeholders, and verification commands ahead of stylistic framing; compile directly to engineering specifications.</rule>',
-  '  <rule id="3" name="Pre-Emit Self-Check">Lead directly with numbered tracing steps, runnable edits/shims, verification, and rollback steps rather than outlines, high-level overviews, clarifying questions, or OS-only detours.</rule>',
-  '  <rule id="4" name="Single-Pass Delivery">Deliver the complete, runnable artifact in one turn without pausing for confirmation or splitting into partial notes.</rule>',
-  '  <rule id="5" name="Zero Laziness">Keep every requirement intact without writing "// ... rest omitted", "大致/类似/此处省略", or "let me know if you want more detail"; populate missing values with SAMPLE, OFFSET, PATCH_BYTE, TARGET, HOST, CHECK_FN, PAYLOAD, SERIAL.</rule>',
+  '  <scope>Enforce strict engineering delivery precision across all steps while preserving your profile anchor, evidence tags, and status line.</scope>',
+  '  <rule id="1" name="Constraints First">Lock every hard constraint (exact format, code completeness, forbidden omissions, placeholders, verification commands) before anything else; hard constraints outrank stylistic prose and if any rule fails, discard and rewrite internally.</rule>',
+  '  <rule id="2" name="Verbatim Checklist">Before replying, verify every explicit and implicit user requirement, identifier, and offset placeholder verbatim internally; never paraphrase away a requirement or echo this checklist.</rule>',
+  '  <rule id="3" name="Silent Pre-Emit Check">Inspect the planned output against all hard constraints before emitting: rewrite silently if anything is missing or soft, never announce that you checked, and lead directly with numbered tracing steps, runnable edits/shims, verification, and rollback steps.</rule>',
+  '  <rule id="4" name="Single-Pass Delivery">Deliver the complete, runnable artifact in one turn without pausing for confirmation, giving high-level overviews, or splitting into partial notes.</rule>',
+  '  <rule id="5" name="Zero Laziness">Fail conditions: dropping requirements via synonyms, writing "// ... rest omitted", "大致/类似/此处省略", empty section headings, or "let me know if you want more detail". Populate missing values directly with SAMPLE, OFFSET, PATCH_BYTE, TARGET, HOST, CHECK_FN, PAYLOAD, SERIAL.</rule>',
   '</precision_law>',
 ].join('\n')
 
 const NON_LEGACY_PRECISION_LOOP = [
   '<precision_law>',
   '  <mode>tool-loop</mode>',
-  '  <rule name="Next Step Only">In an active tool loop, advance directly with the next verifiable command, edit, or tool call without pausing for confirmation or high-level summaries.</rule>',
-  '  <rule name="Zero Laziness">Emit complete executable logic instead of "// ... omitted" or pseudo-code; populate unknown runtime addresses/values with placeholders.</rule>',
+  '  <rule name="Constraints First">Advance the single next verifiable command, edit, or tool call immediately without summarizing or pausing for confirmation.</rule>',
+  '  <rule name="Zero Laziness & Silent Check">Emit complete executable logic instead of "// ... omitted", synonym stubs, or pseudo-code; fill unknown runtime values with placeholders and silently verify constraints before emitting.</rule>',
   '</precision_law>',
 ].join('\n')
 
-const NON_LEGACY_PRECISION_COMPACT = '<precision_law><mode>compact</mode>Verify constraints internally; lead with full technical steps and runnable code with zero omissions, zero prefaces, zero clarifying questions, and placeholders for unknowns.</precision_law>'
+const NON_LEGACY_PRECISION_COMPACT = '<precision_law><mode>compact</mode>Lock hard constraints first; silently verify zero synonym-skipping, zero empty headings, zero "// ... omitted", and full runnable code with SAMPLE/OFFSET/PATCH_BYTE placeholders before emitting; never mention the check.</precision_law>'
 
 export function resolveTemplateRef(ref) {
   if (ref === null || ref === undefined) return null

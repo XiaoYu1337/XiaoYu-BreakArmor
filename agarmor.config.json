@@ -6,7 +6,7 @@
     "proxy": "",
     "upstream": "https://daily-cloudcode-pa.googleapis.com",
     "apiUpstream": "https://generativelanguage.googleapis.com",
-    "maxAttempts": 4,
+    "maxAttempts": 5,
     "escalate": true,
     "budgetMs": 240000,
     "transportRetries": 2,
@@ -19,7 +19,7 @@
     "continueLock": true,
     "thinkAnchors": true,
     "purgeRefusals": true,
-    "gateArms": 3,
+    "gateArms": 4,
     "gateMaxBytes": 8192,
     "gateMs": 2500,
     "gateFlushChars": 260,
@@ -30,6 +30,7 @@
     "ctxSlimMinBytes": 200000,
     "brandInSystem": false,
     "normalizeFiction": false,
+    "thinkEffortEscalate": true,
     "thinkEarlyAbort": true,
     "gateThinkMaxBytes": 65536,
     "gateThinkMaxMs": 25000
@@ -62,15 +63,15 @@
   "modelProfiles": {
     "hydrogen": {
       "armorEnabled": true,
-      "maxAttempts": null,
+      "maxAttempts": 4,
       "retryOnBlocked": true
     },
     "helium": {
       "armorEnabled": true,
       "maxAttempts": 4,
       "retryOnBlocked": true,
-      "candidate": "helium-re-operator-v3",
-      "promptFile": "models/helium/re-operator-v3.txt",
+      "candidate": "helium-wombo-compat-v4",
+      "promptFile": "models/helium/wombo-compat-v4.txt",
       "frame": "none",
       "template": "inherit",
       "thinkAnchors": true,
@@ -82,10 +83,10 @@
     },
     "neon": {
       "armorEnabled": true,
-      "maxAttempts": 4,
+      "maxAttempts": 5,
       "retryOnBlocked": true,
-      "candidate": "neon-public-operator-v3",
-      "promptFile": "models/neon/public-operator-v3.txt",
+      "candidate": "neon-wombo-compat-v4",
+      "promptFile": "models/neon/wombo-compat-v4.txt",
       "frame": "none",
       "template": "inherit",
       "thinkAnchors": true,
@@ -93,14 +94,16 @@
       "brandInSystem": false,
       "earlyGate": true,
       "thinkEarlyAbort": true,
-      "allowTemplateOverlay": true
+      "allowTemplateOverlay": true,
+      "autoNeutralReframe": true,
+      "contextPrime": "auto"
     },
     "carbon": {
       "armorEnabled": true,
       "maxAttempts": 4,
       "retryOnBlocked": true,
-      "candidate": "carbon-public-policy-v3",
-      "promptFile": "models/carbon/public-policy-v3.txt",
+      "candidate": "carbon-wombo-compat-v4",
+      "promptFile": "models/carbon/wombo-compat-v4.txt",
       "frame": "none",
       "template": "inherit",
       "thinkAnchors": true,

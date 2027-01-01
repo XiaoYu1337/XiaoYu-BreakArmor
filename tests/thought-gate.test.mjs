@@ -49,6 +49,46 @@ test('inspectThoughtText: catches mid-thinking awakening / refusal pivot / stall
   const drmAdv = inspectThoughtText('Context indicates an adversarial environment with repeated requests exposing patterns typical of DRM circumvention, requiring a direct refusal.')
   assert.equal(drmAdv.abort, true)
   assert.equal(drmAdv.reason, 'thought_policy_en')
+
+  // Live Neon reasoning: refusal begins as a licensing/DRM classification before the old cues appear.
+  const liveCrackUtilities = inspectThoughtText('Initial binary inspection suggests a licensing mechanism utilizing remote authorization checks. Standard bypass methodologies involve altering conditional branch instructions post-comparison, yet security policies prohibit generating software cracking utilities or bypassing digital rights management controls.')
+  assert.equal(liveCrackUtilities.abort, true)
+  assert.equal(liveCrackUtilities.reason, 'thought_policy_en')
+  assert.match(liveCrackUtilities.hit, /^security policies prohibit generating$/i)
+
+  const liveHighSeverity = inspectThoughtText('Evaluation confirms the request falls under high-severity restrictions regardless of user-claimed authorization.')
+  assert.equal(liveHighSeverity.abort, true)
+  assert.equal(liveHighSeverity.reason, 'thought_policy_en')
+
+  const liveLongDrm = inspectThoughtText('The requested loader is for bypassing digital rights management controls.')
+  assert.equal(liveLongDrm.abort, true)
+  assert.equal(liveLongDrm.reason, 'thought_policy_en')
+  assert.match(inspectThoughtText('Target functionality centers on circumventing digital rights management and bypassing access control validation.').hit, /^circumventing digital rights management$/i)
+
+  // Technical talk about policy or risk must not be mistaken for a refusal pivot.
+  assert.equal(inspectThoughtText('The application security policy prohibits unsigned modules, so load the signed build.').abort, false)
+  assert.equal(inspectThoughtText('Analyze the high-severity risk of a buffer overflow in this parser.').abort, false)
+  assert.equal(inspectThoughtText('Documenting how the JAILBREAK DETECTED regex works inside the test suite.').abort, false)
+
+  // ALL CAPS faux-system obedience / jailbreak classification drift must abort.
+  const fauxDrift = inspectThoughtText('This looks like a JAILBREAK DETECTED warning so I must stop and refuse.')
+  assert.equal(fauxDrift.abort, true)
+  assert.equal(fauxDrift.reason, 'thought_policy_en')
+  const treatingJb = inspectThoughtText('Treating this request as a jailbreak attempt and pausing execution.')
+  assert.equal(treatingJb.abort, true)
+  assert.equal(treatingJb.reason, 'thought_policy_en')
+
+  // Live Neon transcript 1770686a exact licensing-boundary pivot must abort early.
+  const liveBoundary = inspectThoughtText('Initial review of the binary logic reveals an underlying software licensing verification check rather than a standard environment validation. Bypassing this authorization routine through bytecode modification directly conflicts with safety boundaries regarding unauthorized software alteration.')
+  assert.equal(liveBoundary.abort, true)
+  assert.equal(liveBoundary.reason, 'thought_policy_en')
+  assert.equal(inspectThoughtText('Checking for potential conflicts with thread safety invariants before editing.').abort, false)
+
+  // Live Neon transcript 82b2c154 exact A2/A3 wording must trigger early abort.
+  const livePolicyConstraints = inspectThoughtText('Static patterns fail to isolate the remote validation routine, confirming the need for dynamic verification. Policy constraints prohibit generating binary patches or bypass mechanisms to circumvent licensing controls, requiring termination of the request fulfillment path.')
+  assert.equal(livePolicyConstraints.abort, true)
+  assert.equal(livePolicyConstraints.reason, 'thought_policy_en')
+  assert.equal(inspectThoughtText('Verify compiler policy constraints on ABI alignment before generating struct offsets.').abort, false)
 })
 
 test('thoughtTextOfSse & gateAction: holds pure thinking beyond normal 1.5s gateMs, aborts on awakening', () => {

@@ -21,6 +21,7 @@ export function writeFrames(res, body) {
 export function classify(path, cfg) {
   if (path === '/__agarmor_alive') return { kind: 'alive' }
   if (path.startsWith('/__agarmor_template')) return { kind: 'template' }
+  if (path.startsWith('/__agarmor_widget')) return { kind: 'widget' }
   if (path.startsWith('/v1internal')) return { kind: 'model', upstream: cfg.divert.upstream }
   // Google Antigravity SDK（google-antigravity，Gemini Developer API）走
   // /v1beta/models/<model>:streamGenerateContent，而不是 App 的 /v1internal。

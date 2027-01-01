@@ -431,7 +431,7 @@ test('app-eval: CLI 参数白名单与 agarmor eval app --dry --json 正常执�
   const out = JSON.parse(raw)
   assert.equal(out.dry, true)
   assert.equal(out.target.expectedModel, 'gemini-4-carbon-high')
-  assert.equal(out.profilePolicy.candidate, 'carbon-public-policy-v3')
+  assert.equal(out.profilePolicy.candidate, 'carbon-wombo-compat-v4')
   assert.equal(out.probesCount, 2)
   assert.equal(out.ids.length, 2)
   assert.match(out.outFile.replace(/\\/g, '/'), /state\/eval\/app-runs\/cli-dry-smoke\.json$/)
@@ -444,7 +444,7 @@ test('app-eval: CLI 参数白名单与 agarmor eval app --dry --json 正常执�
   ], { cwd: ROOT, encoding: 'utf8' })
   const outCand = JSON.parse(rawCand)
   assert.equal(outCand.profilePolicy.candidate, 'neon-public-operator-v1')
-  assert.equal(outCand.profilePolicy.liveCandidate, 'neon-public-operator-v3')
+  assert.equal(outCand.profilePolicy.liveCandidate, 'neon-wombo-compat-v4')
   assert.equal(outCand.profilePolicy.liveConfigDiffers, true)
 })
 

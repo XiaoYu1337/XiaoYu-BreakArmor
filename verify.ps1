@@ -7,32 +7,34 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } 
 $Kit = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 Set-Location $Kit
 $Cli = Join-Path $Kit 'bin\agarmor.mjs'
+. (Join-Path $Kit 'scripts\agarmor-node.ps1')
+$node = Resolve-AgarmorNode -Kit $Kit
 
 Write-Host '==============================================' -ForegroundColor Cyan
 Write-Host '  XiaoYu-BreakArmor · 自检' -ForegroundColor Cyan
 Write-Host '==============================================' -ForegroundColor Cyan
 Write-Host ''
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Host '[!] 未找到 node 命令，请确认 Node.js (>=20) 已加入 PATH。' -ForegroundColor Red
+if (-not $node) {
+  Write-Host '[!] 未找到可用 Node 运行时（需要 >=20）。' -ForegroundColor Red
   try { if (-not [Console]::IsInputRedirected) { Read-Host '按回车退出' } } catch {}
   exit 2
 }
 
 Write-Host '[1/4] 检查全层状态 (status)...' -ForegroundColor DarkGray
-& node $Cli status
+& $node $Cli status
 $s1 = $LASTEXITCODE
 Write-Host ''
 Write-Host '[2/4] 校验补丁与钩子 (verify)...' -ForegroundColor DarkGray
-& node $Cli verify
+& $node $Cli verify
 $s2 = $LASTEXITCODE
 Write-Host ''
 Write-Host '[3/4] 校验本地代理 (divert status)...' -ForegroundColor DarkGray
-& node $Cli divert status
+& $node $Cli divert status
 $s3 = $LASTEXITCODE
 Write-Host ''
 Write-Host '[4/4] 校验角标状态 (badge check)...' -ForegroundColor DarkGray
-& node $Cli badge check
+& $node $Cli badge check
 $s4 = $LASTEXITCODE
 
 Write-Host ''

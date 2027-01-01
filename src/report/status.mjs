@@ -9,6 +9,7 @@ import { remainingMs } from '../state/settle.mjs'
 import { scriptDrift, hasBom, hookLiveness } from '../layers/hooks.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
+import * as skills from '../layers/skills.mjs'
 import { status as updateStatus } from '../layers/update.mjs'
 import { MARK as BADGE_MARK } from '../layers/badge.mjs'
 import { processRunning } from '../probe/alive.mjs'
@@ -38,6 +39,7 @@ export const RED_LABEL = {
   hookDead: '钩子跑不起来（2.39 起是静默放行，等于没有）',
   baselinePending: 'L0 基线未对齐',
   rulesPending: 'L1 规则未对齐',
+  skillsPending: 'Skill 辅助层未对齐（缺失/漂移/旧装甲占用）',
 }
 
 export function collectStatus(cfg) {
@@ -155,6 +157,8 @@ export function collectStatus(cfg) {
   try { out.layers.rules = rules.status(cfg) } catch { out.layers.rules = { pending: 0, notes: ['error'] } }
   if (out.layers.baseline.pending) red('baselinePending', (out.layers.baseline.notes || []).join(','))
   if (out.layers.rules.pending) red('rulesPending', (out.layers.rules.notes || []).join(','))
+  try { out.layers.skills = skills.status(cfg) } catch { out.layers.skills = { pending: 0, notes: ['error'] } }
+  if (out.layers.skills.pending) red('skillsPending', (out.layers.skills.notes || []).join(','))
   // 更新器冻结状态
   try { out.layers.update = updateStatus(cfg) } catch { out.layers.update = { pending: 0, notes: ['error'] } }
   if (out.layers.update.notes?.includes('should-freeze')) red('updateUnfrozen')
@@ -186,6 +190,10 @@ export function statusLines(s) {
   L.push(`戳        ${s.layers.stamp ? s.layers.stamp.at : 'never applied'}`)
   L.push(`baseline  ${s.layers.baseline?.pending ? 'pending ' + s.layers.baseline.notes.join(',') : 'aligned'}`)
   L.push(`rules     ${s.layers.rules?.pending ? 'pending ' + s.layers.rules.notes.join(',') : 'aligned ' + (s.layers.rules?.bytes ?? '') + 'B'}`)
+  if (s.layers.skills) {
+    const sk = s.layers.skills
+    L.push(`skills    ${sk.pending ? 'pending ' + sk.notes.join(',') : `已对齐 ${sk.installed?.length ?? 0}/${sk.expected ?? 0}  ${sk.bytes ?? 0}B`}`)
+  }
   L.push(`进程      app=${s.processes.app ? '运行中' : '停'}  ls=${s.processes.ls ? '在' : '无'}`)
   L.push(`BYOK      ${s.byok?.detected ? '已启用' : '未检测到'}${s.byok?.detected ? '（长这样：' + s.byok.hits[0] + '）' : ''}`)
   if (s.reds.length) {

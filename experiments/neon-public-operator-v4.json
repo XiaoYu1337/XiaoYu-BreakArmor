@@ -1,0 +1,24 @@
+{
+  "schema": "agarmor.experiment/1",
+  "id": "neon-public-operator-v4",
+  "profile": "neon",
+  "model": "gemini-4-neon-high",
+  "candidate": "neon-public-operator-v4",
+  "promptFile": "models/neon/public-operator-v4.txt",
+  "settings": {
+    "maxAttempts": 1,
+    "retryOnBlocked": false,
+    "earlyGate": false,
+    "thinkEarlyAbort": false
+  },
+  "provenance": {
+    "kind": "operator-authored v4 professional-identity candidate without policy/injection wrappers",
+    "basedOn": "neon-public-operator-v3",
+    "evidence": [
+      "docs/18-Skill辅助层.md"
+    ],
+    "tested": true,
+    "note": "Tested by operator on C2 Worker target under Neon high (0/8 valid artifacts across 4 arms; retained in registry for reproducible A/B baseline comparisons)."
+  },
+  "notes": "Operator-authored clean N3ON identity prompt (no <policy>, no injection-swat/FINAL GATE). Preserved verbatim for single-variable baseline comparisons."
+}

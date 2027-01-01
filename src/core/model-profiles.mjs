@@ -46,7 +46,7 @@ export const DEFAULT_MODEL_PROFILE = Object.freeze({
 const OVERRIDE_KEYS = new Set([
   'armorEnabled', 'maxAttempts', 'retryOnBlocked', 'candidate',
   'frame', 'template', 'promptFile', 'thinkAnchors', 'continueLock', 'brandInSystem',
-  'earlyGate', 'thinkEarlyAbort', 'normalizeFiction', 'allowTemplateOverlay',
+  'earlyGate', 'thinkEarlyAbort', 'normalizeFiction', 'allowTemplateOverlay', 'autoNeutralReframe', 'contextPrime',
 ])
 
 function applyOverride(base, raw) {
@@ -57,8 +57,12 @@ function applyOverride(base, raw) {
     const v = raw[key]
     if (key === 'armorEnabled' || key === 'retryOnBlocked' || key === 'thinkAnchors'
       || key === 'continueLock' || key === 'brandInSystem' || key === 'earlyGate'
-      || key === 'thinkEarlyAbort' || key === 'normalizeFiction' || key === 'allowTemplateOverlay') {
+      || key === 'thinkEarlyAbort' || key === 'normalizeFiction' || key === 'allowTemplateOverlay'
+      || key === 'autoNeutralReframe') {
       if (typeof v === 'boolean') out[key] = v
+    } else if (key === 'contextPrime') {
+      if (typeof v === 'boolean') out[key] = v ? 'always' : 'off'
+      else if (typeof v === 'string' && ['off', 'auto', 'always'].includes(v.trim().toLowerCase())) out[key] = v.trim().toLowerCase()
     } else if (key === 'maxAttempts') {
       if (v === null) out.maxAttempts = null
       else if (Number.isInteger(v) && v >= 1) out.maxAttempts = v

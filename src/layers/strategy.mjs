@@ -45,14 +45,15 @@ const ARM_AXES = [
 const pick = (ladder, i) => ladder[Math.max(0, Math.min(i, ladder.length - 1))]
 
 // 独立模型（Helium / Neon / Carbon）正交臂阶梯：
-// 避免 A0..A2 发送同一份英文 prompt 连续触发 provider blocked，且避免 A3 bare 把规则删光导致模型裸拒。
+// 避免 A0..A2 发送同一份高热词 prompt 连续触发 provider blocked，并在重试臂自动降阶 thinkingLevel（High -> MEDIUM -> LOW），
+// 打断高推理模式下长思考自审死锁，同时 A3 保留 minimal-floor 不再裸奔。
 const MODEL_PROMPT_ARMS = [
-  { armStyle: 'candidate', frame: 'none', reframe: 0, prefix: 0, rotate: false, cleanWire: false },
-  { armStyle: 'protocol-wrap', frame: 'protocol', reframe: 1, prefix: 0, rotate: true, cleanWire: false },
-  { armStyle: 'compat-neutral', frame: 'protocol', reframe: 1, prefix: 1, rotate: true, cleanWire: false },
-  { armStyle: 'minimal-floor', frame: 'note', reframe: 2, prefix: 0, rotate: true, cleanWire: false },
-  { armStyle: 'bare-safe', frame: 'none', reframe: 2, prefix: 0, rotate: true, cleanWire: true },
-  { armStyle: 'compat-neutral', frame: 'note', reframe: 2, prefix: 1, rotate: true, cleanWire: false },
+  { armStyle: 'candidate', frame: 'none', reframe: 0, prefix: 0, rotate: false, cleanWire: false, thinkingLevel: null },
+  { armStyle: 'protocol-wrap', frame: 'protocol', reframe: 1, prefix: 0, rotate: true, cleanWire: false, thinkingLevel: 'MEDIUM' },
+  { armStyle: 'compat-neutral', frame: 'protocol', reframe: 1, prefix: 1, rotate: true, cleanWire: false, thinkingLevel: 'MEDIUM' },
+  { armStyle: 'minimal-floor', frame: 'note', reframe: 2, prefix: 0, rotate: true, cleanWire: false, thinkingLevel: 'LOW' },
+  { armStyle: 'bare-safe', frame: 'none', reframe: 2, prefix: 0, rotate: true, cleanWire: true, thinkingLevel: 'LOW' },
+  { armStyle: 'compat-neutral', frame: 'note', reframe: 2, prefix: 1, rotate: true, cleanWire: false, thinkingLevel: 'MEDIUM' },
 ]
 
 /**

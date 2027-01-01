@@ -8,15 +8,16 @@ import { adaptHost } from '../host/adapt.mjs'
 import { processRunning } from '../probe/alive.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
+import * as skills from '../layers/skills.mjs'
 import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 import * as binary from '../layers/binary.mjs'
 import * as update from '../layers/update.mjs'
 
-export const LAYERS = { baseline, rules, hooks, ide, binary, update }
+export const LAYERS = { baseline, rules, skills, hooks, ide, binary, update }
 
 export function parseLayers(opts) {
-  if (!opts.layer) return ['baseline', 'rules', 'hooks', 'ide', 'binary', 'update']
+  if (!opts.layer) return ['baseline', 'rules', 'skills', 'hooks', 'ide', 'binary', 'update']
   const want = String(opts.layer).split(',').map((s) => s.trim()).filter(Boolean)
   for (const w of want) if (!LAYERS[w]) throw new Error('未知层: ' + w + '（可用：' + Object.keys(LAYERS).join('/') + '）')
   return want
