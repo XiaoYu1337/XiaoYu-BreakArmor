@@ -122,4 +122,16 @@ test('scheduler: memo hit escalates arm, pass resets, and low-yield arms get dep
   sched.recordOutcome({ mkey: 'm-pen', skey: 's-pen', model: 'm-d', bucket: 'main_turn', armIndex: 3, verdict: 'blocked' })
   const afterLast = sched.pickStartArm(plan, { mkey: 'm-pen', skey: 's-pen', model: 'm-d', bucket: 'main_turn' })
   assert.notEqual(afterLast.startArm, 3, '真的跑过 arm=3 仍 blocked 后才轮转离开末臂')
+
+  // 反风车机制：同一个 (model, bucket) 下 arm=0 连续失败 >= 2 次且 arm=1 已验证可 pass 时，后续轮次直接从 arm=1 起步，不再弹回 arm=0 空耗
+  for (let round = 1; round <= 2; round++) {
+    sched.recordOutcome({ mkey: `pin-${round}`, skey: 's-pin', model: 'm-pin', bucket: 'tool_loop', armIndex: 0, verdict: 'blocked', skipSlim: true })
+    const pHit = sched.pickStartArm(plan, { mkey: `pin-${round}`, skey: 's-pin', model: 'm-pin', bucket: 'tool_loop' })
+    assert.equal(pHit.sessHit?.skipSlim, true)
+    assert.equal(pHit.slimKeep, 8, 'skipSlim=true 时不得把 keepTurns 砍半成 4')
+    sched.recordOutcome({ mkey: `pin-${round}`, skey: 's-pin', model: 'm-pin', bucket: 'tool_loop', armIndex: 1, verdict: 'pass' })
+  }
+  const learned = sched.pickStartArm(plan, { mkey: 'pin-3', skey: 's-pin', model: 'm-pin', bucket: 'tool_loop' })
+  assert.equal(learned.startArm, 1, 'arm=0 连败 2 次后，即使上轮 arm=1 已 pass 清空 memo，下一轮也应直接从高胜率 arm=1 起步')
+  assert.equal(learned.hitSource, 'stats')
 })

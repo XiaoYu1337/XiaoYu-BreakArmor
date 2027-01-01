@@ -1,9 +1,9 @@
 ﻿{
     "name":  "xiaoyu-breakarmor",
-    "version":  "4.13.3",
+    "version":  "4.13.4",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.3 for 2.43.1: hotfix preserving tool-loop functionCall/functionResponse/media turns during HOOK-PRIME wrapper stripping on Neon/Helium/Carbon, plus isolated hooks, HOOK-PRIME, SALVAGE-TAIL, and L1 contract",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.4 for 2.43.1: output-stage safety gate window widening (70s/128KB), no fake-STOP on empty SAFETY streams, preserve tool history on long-thought blocks, and anti-pingpong adaptive arm scheduler",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

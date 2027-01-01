@@ -23,7 +23,7 @@
     "gateMaxBytes": 8192,
     "gateMs": 2500,
     "gateFlushChars": 260,
-    "gateBudgetMs": 60000,
+    "gateBudgetMs": 150000,
     "ctxSlim": true,
     "ctxSlimKeepTurns": 8,
     "ctxSlimPartChars": 400,
@@ -32,8 +32,8 @@
     "normalizeFiction": false,
     "thinkEffortEscalate": true,
     "thinkEarlyAbort": true,
-    "gateThinkMaxBytes": 65536,
-    "gateThinkMaxMs": 25000
+    "gateThinkMaxBytes": 131072,
+    "gateThinkMaxMs": 70000
   },
   "badge": {
     "enabled": true

@@ -8,7 +8,7 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v4.13.3 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` 多轮上下文实体化（已修复 `tool_loop` 工具回包保留） + 流末段 `SALVAGE-TAIL` 有效切片保留与 SAFETY 尾帧实时净化 + L1 工程规则契约升级 + 暗色磨砂控制台 (`v22` / `/__agarmor_widget`)**
+**当前版本 v4.13.4 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + 高思考输出防丢历史与 `A0↔A1` 防风车自适应调度 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` + 流末段 `SALVAGE-TAIL` 与 `SAFETY` 净化 + L1 工程规则契约 + 暗色磨砂控制台 (`v22`)**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
@@ -21,6 +21,10 @@
 </div>
 
 ---
+
+## v4.13.4 更新了什么
+
+- **高思考输出拦截保上下文 & 防风车调度**（[agarmor.config.json](agarmor.config.json) / [gate.mjs](src/core/gate.mjs) / [server.mjs](src/adapters/proxy/server.mjs) / [scheduler.mjs](src/core/scheduler.mjs)）：放宽纯思考早闸上限至 `70s / 128KB` 以便 `55s+` 输出拦截同轮切 `A1`；`createSseSafetyStripper` 仅在确实产出实质正文/代码块/`toolCall` 后才改写尾帧 `SAFETY`（绝不对空回复伪装 `STOP`）；区分输出侧高思考拦截与请求级秒拒，不再用 `SLIM-RETRY` 误删刚读完的项目文件历史；并增加 `(model, bucket)` 连败防风车机制，在 `A0` 连败 2 次后直接从高胜率 `A1` 起步。
 
 ## v4.13.3 更新了什么
 

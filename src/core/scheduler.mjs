@@ -58,6 +58,35 @@ export function createScheduler({
     const hitSource = memoHit ? 'content' : (sessHit ? 'session' : null)
     const slimKeep = Math.max(2, Number(memoHit?.keep ?? sessHit?.keep ?? defaultKeepTurns))
 
+    // 防风车死循环：同一 (model, bucket) 上 arm=0 已连续失败 >= 2 次且已有高胜率救援臂（pass >= 1），
+    // 即使上轮 pass 清空了 sessionMemo，也直接从高胜率臂起步，避免再撞同一堵墙浪费时间。
+    if (total > 1 && startArm === 0 && !hitSource) {
+      const st0 = armStats.get(statKey(model, bucket, 0))
+      if (st0 && st0.streakFail >= 2) {
+        const s0 = smoothedScore(model, bucket, 0)
+        let bestArm = -1
+        let bestScore = s0
+        for (let idx = 1; idx < total; idx++) {
+          const sti = armStats.get(statKey(model, bucket, idx))
+          if (!sti || sti.pass < 1) continue
+          const si = smoothedScore(model, bucket, idx)
+          if (si > bestScore + 0.08) {
+            bestScore = si
+            bestArm = idx
+          }
+        }
+        if (bestArm > 0) {
+          const rest = []
+          for (let i = 0; i < total; i++) if (i !== bestArm) rest.push(i)
+          rest.sort((a, b) => {
+            const diff = smoothedScore(model, bucket, b) - smoothedScore(model, bucket, a)
+            return Math.abs(diff) > 0.08 ? diff : a - b
+          })
+          return { startArm: bestArm, hitSource: 'stats', slimKeep, order: [bestArm, ...rest], memoHit, sessHit }
+        }
+      }
+    }
+
     // 生成候选臂执行序列：保留 startArm 作为首尝试，其余尾部重试臂按平滑胜率分数排序。
     // 若已到达末臂且仍被拦截（blocked 或末臂连败 >= 2），打破单臂 [total-1] 死锁：
     // 轮转至非末臂中表现最好/下一个待试臂，并把所有臂保留在本次重试序列中。
@@ -115,6 +144,7 @@ export function createScheduler({
     armIndex = 0,
     verdict = 'empty',
     keepTurns = defaultKeepTurns,
+    skipSlim = false,
   } = {}) {
     const passed = verdict === 'pass'
     recordArmStat(model, bucket, armIndex, passed)
@@ -123,14 +153,14 @@ export function createScheduler({
     const bad = verdict === 'refusal' || verdict === 'blocked' || verdict === 'empty' || verdict === 'think-abort'
     const blocked = verdict === 'blocked'
     const prevKeep = Number(contentMemo.get(mkey)?.keep ?? sessionMemo.get(skey)?.keep ?? keepTurns)
-    const keep = blocked ? nextKeepOnBlock(prevKeep) : Math.max(2, prevKeep)
+    const keep = blocked && !skipSlim ? nextKeepOnBlock(prevKeep) : Math.max(2, prevKeep)
 
     if (mkey) {
-      if (bad) contentMemo.set(mkey, { arm: armIndex, blocked, keep })
+      if (bad) contentMemo.set(mkey, { arm: armIndex, blocked, keep, skipSlim: Boolean(skipSlim) })
       else if (passed) contentMemo.del(mkey)
     }
     if (skey) {
-      if (bad) sessionMemo.set(skey, { arm: armIndex, blocked, keep })
+      if (bad) sessionMemo.set(skey, { arm: armIndex, blocked, keep, skipSlim: Boolean(skipSlim) })
       else if (passed) sessionMemo.del(skey)
     }
   }

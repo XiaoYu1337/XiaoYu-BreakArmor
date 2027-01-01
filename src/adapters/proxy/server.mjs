@@ -404,14 +404,18 @@ export function createDivertServer(cfg, opts = {}) {
       const mPre = mkey ? memo.get(mkey) : null
       const sPre = skey ? sessionMemo.get(skey) : null
       if (mPre?.blocked || sPre?.blocked) {
+        const skipPreSlim = Boolean(mPre?.skipSlim || sPre?.skipSlim)
         const keep = Math.max(2, Number(mPre?.keep ?? sPre?.keep ?? cfg.divert?.ctxSlimKeepTurns ?? 8))
         const maxPartChars = Number(cfg.divert?.ctxSlimPartChars ?? 400)
-        let s = slimBodyBuffer(body, { minBytes: 0, keepTurns: keep, maxPartChars })
-        if (!s.changed && Array.isArray(reqObj?.contents) && reqObj.contents.length > 2) {
-          let tryKeep = Math.min(keep, Math.max(2, reqObj.contents.length - 2))
-          while (!s.changed && tryKeep >= 2) {
-            s = slimBodyBuffer(body, { minBytes: 0, keepTurns: tryKeep, maxPartChars })
-            tryKeep--
+        let s = { changed: false, cut: 0, before: body.length, after: body.length }
+        if (!skipPreSlim) {
+          s = slimBodyBuffer(body, { minBytes: 0, keepTurns: keep, maxPartChars })
+          if (!s.changed && Array.isArray(reqObj?.contents) && reqObj.contents.length > 2) {
+            let tryKeep = Math.min(keep, Math.max(2, reqObj.contents.length - 2))
+            while (!s.changed && tryKeep >= 2) {
+              s = slimBodyBuffer(body, { minBytes: 0, keepTurns: tryKeep, maxPartChars })
+              tryKeep--
+            }
           }
         }
         let next = s.changed ? s.body : body
@@ -585,7 +589,7 @@ export function createDivertServer(cfg, opts = {}) {
           const r = await pipeForward(url, req.method, headers, shaped, res, {
             egress, timeoutMs: 0, idleTimeoutMs: streamIdleMs, capture: captureBytes,
             gate: useGate ? { ...gateCfg, decide: gateDecide } : null,
-            stripSafetyTail: policy.retryOnBlocked !== false,
+            stripSafetyTail: policy.retryOnBlocked !== false ? { minChars: salvageTailMinChars } : false,
           })
           const cap = r?.capture || { head: '', tail: '', bytes: 0 }
           // bytes 不超过 captureBytes 时 cap.head 就是全文，不能再拼一份 tail（会把正文计两遍）。
@@ -655,25 +659,29 @@ export function createDivertServer(cfg, opts = {}) {
             }
             const nextArm = step + 1 < order.length ? order[step + 1] : i + 1
             const recVerdict = ev.thinkAbort.abort ? 'think-abort' : (ev.verdict === 'empty' ? 'refusal' : ev.verdict)
+            const attemptMs = Date.now() - attemptStart
+            // 仅在“无思考/短耗时请求级秒拒”或“连降档救援臂仍被拦”时触发历史裁剪，防止高思考输出拦截误删已读源码
+            const outputStageBlock = ev.verdict === 'blocked' && i === 0 && (ev.thought.trim().length >= 80 || attemptMs >= 10000)
             armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort, stepModel, turnCtx.model))
-            scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: recVerdict, keepTurns: slimKeep })
+            scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: recVerdict, keepTurns: slimKeep, skipSlim: outputStageBlock })
             if (ev.thinkAbort.abort || ev.stalled) thoughtGuardBoost = true
             say('GATE-RETRY arm=' + i + ' verdict=' + ev.verdict + ' -> ' + nextArm)
             events?.emit('attempt.end', {
               turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, stepModel, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
-              attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status || 200,
+              attempt: step, armIndex: i, armId: arm.id, latencyMs: attemptMs, httpStatus: r.status || 200,
               verdict: ev.verdict, layer: ev.layer, gated: true, bytes: cap.bytes || 0,
               retryReason: ev.thinkAbort.abort ? 'think_abort' : (ev.stalled ? 'gate_stall' : ('gate_' + ev.verdict)),
               ...(taInfo?.hit ? { thinkHit: taInfo.hit } : {}),
             })
-            if (ev.verdict === 'blocked') {
+            if (ev.verdict === 'blocked' && !outputStageBlock) {
               const slimmed = slimOnBlock(laneBody, slimKeep)
               laneBody = slimmed.body
               slimKeep = slimmed.slimKeep
             }
             continue
           }
-          scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: ev.verdict, keepTurns: slimKeep })
+          const flushedSkipSlim = ev.verdict === 'blocked' && i === 0 && (ev.thought.trim().length >= 80 || (Date.now() - attemptStart) >= 10000)
+          scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: ev.verdict, keepTurns: slimKeep, skipSlim: flushedSkipSlim })
           armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort && ev.verdict !== 'pass', stepModel, turnCtx.model))
           say('INJECT-STREAM ' + req.url.slice(0, 40) + ' arm=' + i + ' bytes=' + (cap.bytes || 0) + ' verdict=' + ev.verdict + (r?.partial ? ' PARTIAL' : '') + (useGate ? ' gated' : ''))
           events?.emit('attempt.end', {

@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.13.4 (2027-01-02)
+
+### 修复：高思考输出拦截重读退化、空回复假 STOP 与 `A0↔A1` 大风车死循环
+- **加宽纯思考早闸等待窗口（[agarmor.config.json](agarmor.config.json)）**：将 `gateThinkMaxMs` 从 `25s` 放宽到 `70s`、`gateThinkMaxBytes` 从 `64KB` 放宽到 `128KB`、`gateBudgetMs` 调整为 `150s`。当高思考模型需要 50s~60s 思考并在末尾被拦时，代理仍在早闸窗口内可当场无感切换 `A1`（降档中推理 + `proto`）同轮完成交付，不再因 25s 提前 `flush` 导致只能止步于 `A0 BLOCKED`。一旦有可见正文或工具调用仍按毫秒级即刻放行。
+- **空 `SAFETY` 绝不伪装成 `STOP`（[gate.mjs](src/core/gate.mjs)、[transport.mjs](src/adapters/proxy/transport.mjs)）**：升级 `createSseSafetyStripper({ minChars })`，仅在流中已实际观测到 `functionCall`、代码块或足够长度的实质可见正文后，才将尾部 `SAFETY` / `blockReason` 清洗为 `STOP`；零正文零工具调用的纯思考 `SAFETY` 帧保持原貌，避免客户端收到“无输出且 `STOP`”后触发 `model output must contain either output text or tool calls` 报错循环。
+- **区分输出侧拦截与请求级秒拒，停止误删已读源码（[server.mjs](src/adapters/proxy/server.mjs)、[scheduler.mjs](src/core/scheduler.mjs)）**：当 `arm=0` 在产生实质思考（`>= 80` 字）或长耗时（`>= 10s`）后于输出侧撞 `blocked` 时，标记 `skipSlim: true`——同轮换 `A1` 与下轮 `MEMO-HIT` 均跳过 `SLIM-RETRY`（保留全部已读取目录与源文件工具记录），仅无思考秒拒或救援臂继续被拦时才裁剪旧工具历史。
+- **自适应防风车调度（[scheduler.mjs](src/core/scheduler.mjs)）**：当同一个 `(model, bucket)` 上 `arm=0` 连败 `>= 2` 次且已有更高胜率救援臂（`pass >= 1`）时，即使 `sessionMemo` 因上轮 `pass` 清零，后续轮次也自动跳过 `arm=0` 直接从高胜率救援臂（如 `A1: medium`）起步，终结 `A0(57s撞墙) ↔ A1(6s过)` 两步风车死循环。
+- 新增 `scheduler` 防风车、`createSseSafetyStripper` 空流守卫与多轮输出拦截端到端回归测试（[core.test.mjs](tests/core.test.mjs)、[model-profiles.test.mjs](tests/model-profiles.test.mjs)）。
+
 ## v4.13.3 (2027-01-02)
 
 ### 修复：`Neon` / `Helium` / `Carbon` 工具循环重复扫描工作区（`HOOK-PRIME` 误删 `functionResponse`）

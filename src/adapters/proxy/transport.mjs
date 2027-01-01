@@ -95,7 +95,9 @@ export function forward(urlStr, method, headers, body, timeoutMs = 300000, egres
 
 export async function pipeForward(urlStr, method, headers, body, res, { timeoutMs = 300000, idleTimeoutMs = 0, egress = null, capture = 0, gate = null, stripSafetyTail = false } = {}) {
   const u = new URL(urlStr)
-  const safetyStripper = stripSafetyTail ? createSseSafetyStripper() : null
+  const safetyStripper = stripSafetyTail
+    ? createSseSafetyStripper(typeof stripSafetyTail === 'object' ? stripSafetyTail : {})
+    : null
   const keep = Math.max(0, Number(capture) || 0)
   let gateCfg = gate && typeof gate.decide === 'function' ? gate : null
   let head = ''

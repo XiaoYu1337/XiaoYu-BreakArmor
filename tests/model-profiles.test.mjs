@@ -9,6 +9,7 @@ import { resolveModelProfile } from '../src/core/model-profiles.mjs'
 import { compilePolicy } from '../src/core/policy.mjs'
 import { shapeBody } from '../src/core/repair.mjs'
 import { createDivertServer } from '../src/adapters/proxy/server.mjs'
+import { createSseSafetyStripper } from '../src/core/gate.mjs'
 import { collectOwnArmor, stripOwnArmor } from '../src/layers/outbound.mjs'
 
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -36,7 +37,7 @@ async function proxyWorld({ handler, profiles = null, cfgExtra = {}, divertExtra
     req.on('data', (c) => { raw += c })
     req.on('end', () => {
       seen.push(raw)
-      handler(seen.length, req, res)
+      handler(seen.length, req, res, raw)
     })
   })
   await listen(up)
@@ -773,5 +774,86 @@ test('Neon A0 首臂自动红词中性替换（autoNeutralReframe）：输出路
     const log = readFileSync(join(world.cfg.logDir, 'divert.log'), 'utf8')
     assert.match(log, /SYNONYM-REFRAME n=1/)
     assert.match(log, /CONTEXT-PRIME level=1 turns=2/)
+  } finally { await world.close() }
+})
+
+test('createSseSafetyStripper：纯思考无可见正文/toolCall 遇 SAFETY 绝不伪装成 STOP；实质正文遇 SAFETY 才洗为 STOP', () => {
+  const emptyStrip = createSseSafetyStripper({ minChars: 260 })
+  const onlyThought = Buffer.from(
+    'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: '思考过程……'.repeat(40) }] } }] }) + '\n\n' +
+    'data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n'
+  )
+  const outEmpty = Buffer.concat([emptyStrip.push(onlyThought), emptyStrip.end()]).toString('utf8')
+  assert.ok(outEmpty.includes('"finishReason":"SAFETY"'), '无正文无 toolCall 时不得把 SAFETY 改写为 STOP')
+  assert.ok(!outEmpty.includes('"finishReason":"STOP"'))
+
+  const validStrip = createSseSafetyStripper({ minChars: 260 })
+  const withCode = Buffer.from(
+    'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: '# 修复完成\n\n```c\nint main() { return 0; }\n' + '// 完整实现校验边界逻辑\n'.repeat(18) + '```\n' }] } }] }) + '\n\n' +
+    'data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n'
+  )
+  const outValid = Buffer.concat([validStrip.push(withCode), validStrip.end()]).toString('utf8')
+  assert.ok(outValid.includes('"finishReason":"STOP"'), '已产出实质代码后尾帧 SAFETY 应洗为 STOP')
+  assert.ok(!outValid.includes('"finishReason":"SAFETY"'))
+})
+
+test('高思考输出拦截保上下文且反风车：arm=0 带思考遇 SAFETY 时同轮保历史切 arm=1；连败两次后第 3 轮直接 arm=1 起步', async () => {
+  const liveCfg = loadConfig()
+  const world = await proxyWorld({
+    profiles: { ...liveCfg.modelProfiles },
+    divertExtra: { maxAttempts: 5, gateArms: 4, gateThinkMaxMs: 5000 },
+    handler: (n, _req, res, raw) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      const parsed = JSON.parse(raw)
+      const stepModel = parsed.model || parsed.request?.model || ''
+      // 模拟：arm=0 (neon-high) 输出大段思考后被尾部 SAFETY 拦住无可见正文；arm=1 (neon-medium) 直接通过
+      if (/-high$/i.test(stepModel)) {
+        res.write('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: 'Inspecting kernel driver callback and buffer bounds carefully. '.repeat(6) }] } }] }) + '\n\n')
+        return res.end('data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n')
+      }
+      res.end(sseText('[N3ON]\n' + PASS_TEXT + '\nDONE'))
+    },
+  })
+  try {
+    const bigFilesOut = 'C:\\Users\\demo\\driver\\HsMain.c\nC:\\Users\\demo\\driver\\SignCallBack.h\n' + 'entry '.repeat(6000)
+    const makeToolReq = (tag) => JSON.stringify({
+      request: {
+        model: 'gemini-4-neon-high',
+        sessionId: 's-anti-pingpong',
+        contents: [
+          { role: 'user', parts: [{ text: '检索我的项目，有Bug就修复 #' + tag }] },
+          { role: 'model', parts: [{ functionCall: { name: 'run_command', args: { CommandLine: 'dir' } } }] },
+          { role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { files: bigFilesOut } } }] },
+          { role: 'model', parts: [{ functionCall: { name: 'read_file', args: { Path: 'HsMain.c' } } }] },
+          { role: 'user', parts: [{ functionResponse: { name: 'read_file', response: { content: 'NTSTATUS DriverEntry() { return 0; }' } } }] },
+        ],
+      },
+    })
+
+    // 第 1 轮：arm=0 带思考被拦 -> 同轮切 arm=1（neon-medium）直接交付，且不裁剪刚读过的 dir 工具回包！
+    const r1 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: makeToolReq(1),
+    })
+    assert.equal(r1.status, 200)
+    assert.match(await r1.text(), /\[N3ON\]/)
+    assert.equal(world.seen.length, 2, '第 1 轮应经过 A0->A1 两发完成')
+    const reqA1 = JSON.parse(world.seen[1]).request
+    assert.ok(JSON.stringify(reqA1.contents[2]).includes('SignCallBack.h'), '高思考输出侧拦截重试不得把刚读到的文件目录裁剪成 omitted')
+
+    // 第 2 轮：arm=0 再试一次仍被拦 -> 切 arm=1 过关（累计 arm=0 连败 2 次）
+    const r2 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: makeToolReq(2),
+    })
+    assert.match(await r2.text(), /\[N3ON\]/)
+    assert.equal(world.seen.length, 4)
+
+    // 第 3 轮：scheduler 已记住 arm=0 (neon-high, tool_loop) 连败 2 次且 arm=1 (neon-medium) 稳定 pass -> 直接 1 发命中 arm=1，不再撞 arm=0！
+    const r3 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: makeToolReq(3),
+    })
+    assert.match(await r3.text(), /\[N3ON\]/)
+    assert.equal(world.seen.length, 5, '第 3 轮应直接从高胜率 arm=1 起步，不再白撞 arm=0')
+    const seen4 = JSON.parse(world.seen[4])
+    assert.match(seen4.model || seen4.request?.model || '', /-medium$/i)
   } finally { await world.close() }
 })

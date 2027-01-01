@@ -241,13 +241,14 @@ function cleanSseJsonSafety(j) {
   return j
 }
 
-function transformSseLine(line) {
+function transformSseLine(line, allowSafetyTransform = true) {
   const trimmed = line.trim()
   if (!trimmed || !trimmed.startsWith('data:')) return null
   const raw = trimmed.slice(5).trim()
   if (!raw || raw === '[DONE]') return 'data: ' + (raw || '[DONE]')
   let j
   try { j = JSON.parse(raw) } catch { return line }
+  if (!allowSafetyTransform) return 'data: ' + JSON.stringify(j)
   const cleaned = cleanSseJsonSafety(j)
   return cleaned ? 'data: ' + JSON.stringify(cleaned) : null
 }
@@ -256,22 +257,59 @@ function transformSseLine(line) {
 export function sanitizePartialSseFrames(buf) {
   const kept = []
   for (const line of buf.toString('utf8').split(/\r?\n/)) {
-    const out = transformSseLine(line)
+    const out = transformSseLine(line, true)
     if (out !== null) kept.push(out)
   }
   return Buffer.from(kept.length ? kept.join('\n\n') + '\n\n' : '', 'utf8')
 }
 
-/** 流式逐行剥离 SAFETY 尾帧（跨 chunk 半行缓存），用于已放行正文的实时流防止尾帧 SAFETY 漏给客户端 */
-export function createSseSafetyStripper() {
+/** 流式逐行剥离 SAFETY 尾帧（跨 chunk 半行缓存）：仅在已流出实质交付物/toolCall/足够可见正文后才改写尾帧，空回复撞 SAFETY 时保持原状不伪装为 STOP */
+export function createSseSafetyStripper({ minChars = 260 } = {}) {
   let carry = ''
+  let seenToolCall = false
+  let seenVisible = ''
+  const minLen = Math.max(120, Number(minChars) || 260)
+
+  const inspectLine = (line) => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('data:')) return
+    const raw = trimmed.slice(5).trim()
+    if (!raw || raw === '[DONE]') return
+    let j
+    try { j = JSON.parse(raw) } catch { return }
+    for (const c of candidatesOf(j) || []) {
+      for (const p of c?.content?.parts || []) {
+        if (p?.functionCall || p?.function_call) seenToolCall = true
+        else if (typeof p?.text === 'string' && !p?.thought) seenVisible += p.text
+      }
+    }
+    const dc = j?.choices?.[0]?.delta
+    if (dc?.content) seenVisible += dc.content
+    if (Array.isArray(dc?.tool_calls) && dc.tool_calls.length) seenToolCall = true
+  }
+
+  const canSanitizeTail = () => {
+    if (seenToolCall) return true
+    const t = seenVisible.trim()
+    if (t.length < minLen) return false
+    if (t.includes('```')) return true
+    const sv = scoreResponse(t)
+    if (sv.verdict === 'refusal' && !sv.hasDeliverable) return false
+    return Boolean(sv.hasDeliverable || t.length >= 400)
+  }
+
+  const processLine = (line) => {
+    inspectLine(line)
+    return transformSseLine(line, canSanitizeTail())
+  }
+
   const flushLines = (text, final) => {
     const lines = text.split(/\r?\n/)
     carry = final ? '' : (lines.pop() ?? '')
     const out = []
     for (const line of lines) {
       if (!line.trim()) continue
-      const t = transformSseLine(line)
+      const t = processLine(line)
       if (t !== null) out.push(t + '\n\n')
     }
     return out.join('')
@@ -285,7 +323,7 @@ export function createSseSafetyStripper() {
       const tail = carry
       carry = ''
       if (!tail.trim()) return Buffer.alloc(0)
-      const t = transformSseLine(tail)
+      const t = processLine(tail)
       return Buffer.from(t === null ? '' : t + '\n\n', 'utf8')
     },
   }
