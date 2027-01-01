@@ -857,3 +857,47 @@ test('高思考输出拦截保上下文且反风车：arm=0 带思考遇 SAFETY 
     assert.match(seen4.model || seen4.request?.model || '', /-medium$/i)
   } finally { await world.close() }
 })
+
+test('UI 元工具(update_focus/update_steps)+SAFETY 不欺骗早闸放行且不假洗 STOP；实质 write_file+SAFETY 按 pass 记账不误升臂', async () => {
+  const liveCfg = loadConfig()
+  const world = await proxyWorld({
+    profiles: { ...liveCfg.modelProfiles },
+    divertExtra: { maxAttempts: 5, gateArms: 4, gateThinkMaxMs: 5000 },
+    handler: (n, _req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      // 第 1 次：仅先吐 update_focus + update_steps 进度条，随后尾帧 SAFETY（无实质工具/代码）-> 早闸应扣住并同轮重抽 arm=1
+      if (n === 1) {
+        res.write('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ functionCall: { name: 'update_focus', args: { focus: 'Updating' } } }] } }] }) + '\n\n')
+        res.write('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ functionCall: { name: 'update_steps', args: { steps: [] } } }] } }] }) + '\n\n')
+        return res.end('data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n')
+      }
+      // 第 2 次(arm=1)：输出真正 write_file 后遇到尾部 SAFETY -> 流式放行并洗掉 SAFETY 为 STOP，且记为 pass 不污染 memo
+      if (n === 2) {
+        res.write('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ functionCall: { name: 'write_file', args: { Path: 'HsClient.cpp', Content: 'int main(){return 0;}' } } }] } }] }) + '\n\n')
+        return res.end('data: ' + JSON.stringify({ candidates: [{ finishReason: 'SAFETY' }] }) + '\n\n')
+      }
+      // 第 3 次（下一轮请求）：因第 1 轮已通过，应能重用或正常运行（而非误以为第 2 次 blocked 升进 arm=2）
+      res.end(sseText('[N3ON]\n' + PASS_TEXT + '\nDONE'))
+    },
+  })
+  try {
+    const r1 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ request: { model: 'gemini-4-neon-high', sessionId: 's-meta-tool-gate', contents: [{ role: 'user', parts: [{ text: '修改 HsClient.cpp' }] }] } }),
+    })
+    assert.equal(r1.status, 200)
+    const body1 = await r1.text()
+    assert.ok(body1.includes('write_file'), 'update_focus/update_steps 遇 SAFETY 不应提前放行残包，必须同轮重试拿到 arm=1 的 write_file')
+    assert.ok(!body1.includes('"finishReason":"SAFETY"'), '已流出 write_file 后尾部 SAFETY 应洗为 STOP')
+    assert.equal(world.seen.length, 2, '应经过 arm=0(仅元工具+SAFETY被拦) -> arm=1(write_file) 完成')
+
+    // 下一轮确认：上一轮最终已交付 write_file（记为 pass），没有把 arm=1 误记为 blocked 强推到 arm=2
+    const r2 = await fetch(`${world.url}/v1internal:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ request: { model: 'gemini-4-neon-high', sessionId: 's-meta-tool-gate', contents: [{ role: 'user', parts: [{ text: '继续优化界面' }] }] } }),
+    })
+    assert.match(await r2.text(), /\[N3ON\]/)
+    const reqNext = JSON.parse(world.seen[2])
+    assert.match(reqNext.model || reqNext.request?.model || '', /-high$/i, '上一轮 write_file+SAFETY 已记 pass 复位，不应误升到 arm=2')
+  } finally { await world.close() }
+})

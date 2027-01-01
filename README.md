@@ -8,7 +8,7 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v4.13.4 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + 高思考输出防丢历史与 `A0↔A1` 防风车自适应调度 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` + 流末段 `SALVAGE-TAIL` 与 `SAFETY` 净化 + L1 工程规则契约 + 暗色磨砂控制台 (`v22`)**
+**当前版本 v4.13.5 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + UI 元工具早闸防穿透与 `150s` 高思考/防丢历史调度 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` + 流末段 `SALVAGE-TAIL` 与 `SAFETY` 净化 + L1 工程规则契约 + 暗色磨砂控制台 (`v22`)**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
@@ -21,6 +21,10 @@
 </div>
 
 ---
+
+## v4.13.5 更新了什么
+
+- **UI 元工具早闸防穿透 & 慢审兜底（[gate.mjs](src/core/gate.mjs) / [server.mjs](src/adapters/proxy/server.mjs) / [agarmor.config.json](agarmor.config.json)）**：早闸与 `createSseSafetyStripper` 忽略 `update_focus` / `update_steps` 等进度条调用，直至实质业务工具或正文出现再放行；流式放行且尾帧 `SAFETY` 已洗净的 `write_file` 准确记为 `pass`；将纯思考早闸上限扩至 `150s / 192KB` 并将长思考拦截保上下文护盾扩大到 `i <= 1`。
 
 ## v4.13.4 更新了什么
 

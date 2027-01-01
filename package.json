@@ -1,9 +1,9 @@
 ﻿{
     "name":  "xiaoyu-breakarmor",
-    "version":  "4.13.4",
+    "version":  "4.13.5",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.4 for 2.43.1: output-stage safety gate window widening (70s/128KB), no fake-STOP on empty SAFETY streams, preserve tool history on long-thought blocks, and anti-pingpong adaptive arm scheduler",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.5 for 2.43.1: ignore UI meta-tools (update_focus/update_steps) in early gate & safety-stripper until substantive tool/text arrives, credit flushed SAFETY-salvaged write_file turns as pass, keep tool history across A1 slow blocks, and widen thinking gate to 150s/192KB",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

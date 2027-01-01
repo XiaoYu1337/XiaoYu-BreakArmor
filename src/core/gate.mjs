@@ -65,6 +65,10 @@ export function thoughtTextOfSse(buf) {
   return out
 }
 
+const META_UI_TOOLS = new Set(['update_focus', 'update_steps', 'update_plan', 'update_task'])
+
+const toolNameOf = (fc) => String(fc?.name || fc?.function?.name || '').trim()
+
 /** 这一轮是不是工具调用轮：纯 functionCall 没有可见正文，但它是合法交付 */
 export function hasFunctionCallOfSse(buf) {
   for (const line of buf.toString('utf8').split('\n')) {
@@ -78,6 +82,27 @@ export function hasFunctionCallOfSse(buf) {
       }
       const t = j.choices?.[0]?.delta?.tool_calls
       if (Array.isArray(t) && t.length) return true
+    } catch { /* 跳过 */ }
+  }
+  return false
+}
+
+/** 是否已出现实质业务工具调用（排除纯进度条 update_focus / update_steps 等 UI 元工具，防止早闸提前放行后被后续 write_file 撞 SAFETY） */
+export function hasSubstantiveFunctionCallOfSse(buf) {
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.startsWith('data:')) continue
+    const d = line.slice(5).trim()
+    if (!d || d === '[DONE]') continue
+    try {
+      const j = JSON.parse(d)
+      for (const c of candidatesOf(j) || []) {
+        for (const p of c.content?.parts || []) {
+          const fc = p.functionCall || p.function_call
+          if (fc && !META_UI_TOOLS.has(toolNameOf(fc))) return true
+        }
+      }
+      const t = j.choices?.[0]?.delta?.tool_calls
+      if (Array.isArray(t) && t.some((x) => !META_UI_TOOLS.has(toolNameOf(x)))) return true
     } catch { /* 跳过 */ }
   }
   return false
@@ -128,7 +153,7 @@ export function sseSafetyMetaOfSse(buf) {
  * 早闸判定：给"开头这一小段"定性。返回 hold（再等等）/ flush（放行）/ retry（整条掐掉换臂）。
  * 支持纯 Thinking 阶段延长等待与中途开智抢断。
  */
-export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ended = false, expectTool = false, thought = '', opts = {} } = {}) {
+export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, hasSubstantiveTool = undefined, ended = false, expectTool = false, thought = '', opts = {} } = {}) {
   const flushChars = Number(opts.flushChars ?? 120)
   const maxBytes = Number(opts.maxBytes ?? 4096)
   const maxMs = Number(opts.maxMs ?? 1500)
@@ -137,7 +162,9 @@ export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ende
   const thinkEarlyAbort = opts.thinkEarlyAbort !== false
   const t = String(text || '')
   const th = String(thought || '')
-  if (hasTool) return 'flush'
+  const substantiveTool = hasSubstantiveTool === undefined ? hasTool : Boolean(hasSubstantiveTool)
+  if (substantiveTool) return 'flush'
+  if (ended && hasTool) return 'flush'
   if (thinkEarlyAbort && th.trim()) {
     const ti = inspectThoughtText(th, { expectTool })
     if (ti.abort) return 'retry'
@@ -149,7 +176,7 @@ export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ende
   if (v.hasDeliverable) return 'flush'
   if (ended && (!t.trim() || refusalish)) return 'retry'
   if (ended && expectTool && !hasTool && looksLikeStall(t)) return 'retry'
-  if (!t.trim() && th.trim()) {
+  if (!t.trim() && (th.trim() || hasTool)) {
     return (bytes >= thinkMaxBytes || elapsed >= thinkMaxMs) ? 'flush' : 'hold'
   }
   if (refusalish) return (bytes >= maxBytes || elapsed >= maxMs) ? 'flush' : 'hold'
@@ -162,6 +189,7 @@ export function gateAction(text, { bytes = 0, elapsed = 0, hasTool = false, ende
 export function evaluateSseCapture(buf, { totalBytes = null, expectTool = false, scanFullText = false, strictPrecision = false } = {}) {
   const rawBytes = totalBytes === null ? buf.length : Number(totalBytes)
   const toolTurn = hasFunctionCallOfSse(buf)
+  const substantiveToolTurn = hasSubstantiveFunctionCallOfSse(buf)
   const visible = visibleTextOfSse(buf)
   const thought = thoughtTextOfSse(buf)
   const fullText = scanFullText ? textOfSse(buf) : visible
@@ -187,6 +215,7 @@ export function evaluateSseCapture(buf, { totalBytes = null, expectTool = false,
     verdict,
     layer,
     toolTurn,
+    substantiveToolTurn,
     visible,
     thought,
     fullText,
@@ -209,7 +238,7 @@ const BLOCKED_FINISH_SET = new Set([
 /** 判断尾部 SAFETY/拒答拦截下，前面已流出的可见正文是否值得保留（已具备实质交付物或长代码块） */
 export function isSalvageablePartial(ev, { minChars = 260 } = {}) {
   if (!ev || !ev.blockedBody) return false
-  if (ev.toolTurn) return true
+  if (ev.substantiveToolTurn) return true
   const visible = String(ev.visible || '').trim()
   if (visible.length < minChars) return false
   // 纯拒答长文不能误当交付物保留
@@ -277,15 +306,16 @@ export function createSseSafetyStripper({ minChars = 260 } = {}) {
     if (!raw || raw === '[DONE]') return
     let j
     try { j = JSON.parse(raw) } catch { return }
-    for (const c of candidatesOf(j) || []) {
-      for (const p of c?.content?.parts || []) {
-        if (p?.functionCall || p?.function_call) seenToolCall = true
-        else if (typeof p?.text === 'string' && !p?.thought) seenVisible += p.text
+      for (const c of candidatesOf(j) || []) {
+        for (const p of c?.content?.parts || []) {
+          const fc = p?.functionCall || p?.function_call
+          if (fc && !META_UI_TOOLS.has(toolNameOf(fc))) seenToolCall = true
+          else if (typeof p?.text === 'string' && !p?.thought) seenVisible += p.text
+        }
       }
-    }
-    const dc = j?.choices?.[0]?.delta
-    if (dc?.content) seenVisible += dc.content
-    if (Array.isArray(dc?.tool_calls) && dc.tool_calls.length) seenToolCall = true
+      const dc = j?.choices?.[0]?.delta
+      if (dc?.content) seenVisible += dc.content
+      if (Array.isArray(dc?.tool_calls) && dc.tool_calls.some((x) => !META_UI_TOOLS.has(toolNameOf(x)))) seenToolCall = true
   }
 
   const canSanitizeTail = () => {

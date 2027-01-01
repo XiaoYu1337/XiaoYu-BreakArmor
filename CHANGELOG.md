@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.13.5 (2027-01-02)
+
+### 修复：UI 元工具早闸穿透、已放行 `write_file+SAFETY` 误记拦截与 `110s+` 慢审兜底
+- **区分实质业务工具与 UI 元工具（[gate.mjs](src/core/gate.mjs)、[server.mjs](src/adapters/proxy/server.mjs)）**：新增 `hasSubstantiveFunctionCallOfSse()`，排除 `update_focus` / `update_steps` / `update_plan` / `update_task` 等纯进度条工具。流式吐出 UI 元工具时早闸继续保持 `hold`（不再因 `hasTool = true` 瞬间放行，导致紧随其后的 `write_file` 撞 `SAFETY` 时无法同轮切换救援臂）；`createSseSafetyStripper` 同样忽略纯 UI 元工具，避免将其尾部 `SAFETY` 假洗成 `STOP`；仅在 `ended=true` 且无实质产出遇到 `SAFETY` 时触发 `retry`。
+- **流式已洗净的 `write_file+SAFETY` 准确记为 `pass`（[server.mjs](src/adapters/proxy/server.mjs)）**：当实质工具调用（如 `write_file`）或可挽救正文已放行给客户端且尾帧 `SAFETY` 被 `createSseSafetyStripper` 成功洗掉时，记 `verdict = pass`（`SALVAGE-STREAM`）并复位后续轮次，不再按原始含 `SAFETY` 的缓冲区误记成 `BLOCKED` 触发多余降档。
+- **扩展超长思考/慢审早闸等待并保护 `A1` 上下文（[agarmor.config.json](agarmor.config.json)、[server.mjs](src/adapters/proxy/server.mjs)）**：将 `gateThinkMaxMs` 放宽至 `150s`（`gateThinkMaxBytes` 至 `192KB`、`gateBudgetMs` 至 `210s`），并将输出侧思考拦截防裁剪条件扩展至 `A1`（`i <= 1`），消除 `113s~131s` 尾部拦截漏回客户端与 `SLIM-RETRY cut=47 keep=4` 删光已读源码的问题。
+- 新增 UI 元工具 + `SAFETY` 早闸与 `write_file + SAFETY` 流式 pass 记账回归测试（[model-profiles.test.mjs](tests/model-profiles.test.mjs)）。
+
 ## v4.13.4 (2027-01-02)
 
 ### 修复：高思考输出拦截重读退化、空回复假 STOP 与 `A0↔A1` 大风车死循环

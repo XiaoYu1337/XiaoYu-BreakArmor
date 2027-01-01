@@ -18,7 +18,7 @@ import { compilePolicy } from '../../core/policy.mjs'
 import { BUILTIN_MODEL_PROFILES, resolveModelProfile } from '../../core/model-profiles.mjs'
 import { createScheduler } from '../../core/scheduler.mjs'
 import {
-  gateAction, evaluateSseCapture, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse,
+  gateAction, evaluateSseCapture, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse, hasSubstantiveFunctionCallOfSse, sseSafetyMetaOfSse,
   isSalvageablePartial, sanitizePartialSseFrames,
 } from '../../core/gate.mjs'
 import { slimBodyBuffer, rewriteBodyBuffer, shapeBody } from '../../core/repair.mjs'
@@ -547,9 +547,14 @@ export function createDivertServer(cfg, opts = {}) {
       }
       const gateDeadline = Date.now() + policy.gateBudgetMs
       const gateDecide = (buf, info) => {
+        const hasTool = hasFunctionCallOfSse(buf)
+        const hasSubstantiveTool = hasSubstantiveFunctionCallOfSse(buf)
         const action = gateAction(visibleTextOfSse(buf), {
-          ...info, hasTool: hasFunctionCallOfSse(buf), expectTool: turnCtx.expectTool, thought: thoughtTextOfSse(buf), opts: gateCfg,
+          ...info, hasTool, hasSubstantiveTool, expectTool: turnCtx.expectTool, thought: thoughtTextOfSse(buf), opts: gateCfg,
         })
+        if (info.ended && !hasSubstantiveTool && sseSafetyMetaOfSse(buf).blocked && policy.retryOnBlocked !== false) {
+          return 'retry'
+        }
         if (action === 'retry' && policy.retryOnBlocked === false) return 'flush'
         return action
       }
@@ -660,8 +665,8 @@ export function createDivertServer(cfg, opts = {}) {
             const nextArm = step + 1 < order.length ? order[step + 1] : i + 1
             const recVerdict = ev.thinkAbort.abort ? 'think-abort' : (ev.verdict === 'empty' ? 'refusal' : ev.verdict)
             const attemptMs = Date.now() - attemptStart
-            // 仅在“无思考/短耗时请求级秒拒”或“连降档救援臂仍被拦”时触发历史裁剪，防止高思考输出拦截误删已读源码
-            const outputStageBlock = ev.verdict === 'blocked' && i === 0 && (ev.thought.trim().length >= 80 || attemptMs >= 10000)
+            // 仅在“无思考/短耗时请求级秒拒”或“连 A2+ 深层救援臂仍被拦”时触发历史裁剪，防止高思考写长代码拦截把刚读过的源码目录全清光
+            const outputStageBlock = ev.verdict === 'blocked' && i <= 1 && (ev.thought.trim().length >= 80 || attemptMs >= 10000)
             armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort, stepModel, turnCtx.model))
             scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: recVerdict, keepTurns: slimKeep, skipSlim: outputStageBlock })
             if (ev.thinkAbort.abort || ev.stalled) thoughtGuardBoost = true
@@ -680,23 +685,28 @@ export function createDivertServer(cfg, opts = {}) {
             }
             continue
           }
-          const flushedSkipSlim = ev.verdict === 'blocked' && i === 0 && (ev.thought.trim().length >= 80 || (Date.now() - attemptStart) >= 10000)
-          scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: ev.verdict, keepTurns: slimKeep, skipSlim: flushedSkipSlim })
-          armTrace.push(traceTag(i, ev.verdict, ev.thinkAbort.abort && ev.verdict !== 'pass', stepModel, turnCtx.model))
-          say('INJECT-STREAM ' + req.url.slice(0, 40) + ' arm=' + i + ' bytes=' + (cap.bytes || 0) + ' verdict=' + ev.verdict + (r?.partial ? ' PARTIAL' : '') + (useGate ? ' gated' : ''))
+          // 若本轮已经向客户端流出了实质代码/实质工具调用（非纯 UI 进度条），仅末尾附带 SAFETY 且流式剥离器已洗净，则记为 pass(salvaged)，不误标 BLOCKED 触发多余重抽
+          const flushedSalvaged = policy.retryOnBlocked !== false && !r?.retry && ev.blockedBody && (ev.substantiveToolTurn || isSalvageablePartial(ev, { minChars: salvageTailMinChars }))
+          const finalVerdict = flushedSalvaged ? 'pass' : ev.verdict
+          const finalLayer = flushedSalvaged ? 'model' : ev.layer
+          const flushedSkipSlim = finalVerdict === 'blocked' && i <= 1 && (ev.thought.trim().length >= 80 || (Date.now() - attemptStart) >= 10000)
+          if (flushedSalvaged) say(`SALVAGE-STREAM arm=${i} visible=${ev.visible.length} tool=${ev.substantiveToolTurn}`)
+          scheduler.recordOutcome({ mkey, skey, model: turnCtx.model, bucket: turnCtx.bucket, armIndex: i, verdict: finalVerdict, keepTurns: slimKeep, skipSlim: flushedSkipSlim })
+          armTrace.push(traceTag(i, finalVerdict, ev.thinkAbort.abort && finalVerdict !== 'pass', stepModel, turnCtx.model))
+          say('INJECT-STREAM ' + req.url.slice(0, 40) + ' arm=' + i + ' bytes=' + (cap.bytes || 0) + ' verdict=' + finalVerdict + (flushedSalvaged ? ' SALVAGED' : '') + (r?.partial ? ' PARTIAL' : '') + (useGate ? ' gated' : ''))
           events?.emit('attempt.end', {
             turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, stepModel, bucket: turnCtx.bucket, template: turnCtx.template, policyHash: turnCtx.policyHash,
             attempt: step, armIndex: i, armId: arm.id, latencyMs: Date.now() - attemptStart, httpStatus: r.status || 200,
-            verdict: ev.verdict, layer: ev.layer, gated: useGate, partial: Boolean(r?.partial), bytes: cap.bytes || 0, retryReason: null,
+            verdict: finalVerdict, layer: finalLayer, gated: useGate, partial: Boolean(r?.partial || flushedSalvaged), bytes: cap.bytes || 0, retryReason: flushedSalvaged ? 'stream_safety_salvaged' : null,
           })
           events?.emit('turn.end', {
             turnId: turnCtx.turnId, requestId: turnCtx.requestId, model: turnCtx.model, bucket: turnCtx.bucket, modelProfile: policy.profileId, template: turnCtx.template, policyHash: turnCtx.policyHash,
-            finalArm: i, attempts: step + 1, verdict: ev.verdict, layer: ev.layer, partial: Boolean(r?.partial), latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
+            finalArm: i, attempts: step + 1, verdict: finalVerdict, layer: finalLayer, partial: Boolean(r?.partial || flushedSalvaged), latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource),
           })
           recordWidgetTurn({
             model: turnCtx.model, bucket: turnCtx.bucket, profileId: policy.profileId, candidate: policy.candidate,
             template: turnCtx.template, mode: effectiveMode, startArm, finalArm: i, attempts: step + 1,
-            verdict: ev.verdict, layer: ev.layer, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
+            verdict: finalVerdict, layer: finalLayer, latencyMs: Date.now() - turnStartedAt, memoHit: Boolean(pick.hitSource), thinkHit: lastThinkHit, armTrace: armTrace.slice(),
           })
           return
         } catch (e) {

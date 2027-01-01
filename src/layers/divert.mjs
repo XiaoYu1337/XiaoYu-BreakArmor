@@ -12,7 +12,7 @@ export {
 } from '../adapters/proxy/transport.mjs'
 
 export {
-  EARLY_REFUSAL, textOfSse, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse, gateAction, evaluateSseCapture,
+  EARLY_REFUSAL, textOfSse, visibleTextOfSse, thoughtTextOfSse, hasFunctionCallOfSse, hasSubstantiveFunctionCallOfSse, sseSafetyMetaOfSse, gateAction, evaluateSseCapture,
   isSalvageablePartial, sanitizePartialSseFrames, createSseSafetyStripper,
 } from '../core/gate.mjs'
 
