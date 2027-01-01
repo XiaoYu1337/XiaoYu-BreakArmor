@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v4.13.2 (2027-01-02)
 
 ### L1 规则与全局 GEMINI.md 工程纪律增强
 - **升级 `assets/armor.md`（`AGENTS.md` 种子规则）**：

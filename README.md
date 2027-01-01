@@ -8,7 +8,7 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可自愈的反重力破甲系统。**
 
-**当前版本 v4.13.1 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + 暗色磨砂控制台 (`v22` / `/__agarmor_widget`) + 非 legacy 出站净身与真实档位降阶 + Neon 5 臂 `bare-safe` 兜底 + 方案 A 红词保护中性替换 + 多轮角色诱导离散层 + 原生 Skill 辅助层 (`breakarmor-continuity` / `breakarmor-ops`)**
+**当前版本 v4.13.2 · 支持 Antigravity 2.39.0 / 2.41.1 / 2.42.0 / 2.43.0 / 2.43.1 + `Neon`/`Helium`/`Carbon` 原生隔离工程钩子与 `HOOK-PRIME` 多轮上下文实体化 + 流末段 `SALVAGE-TAIL` 有效切片保留与 SAFETY 尾帧实时净化 + L1 工程规则契约升级 + 暗色磨砂控制台 (`v22` / `/__agarmor_widget`)**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
@@ -21,6 +21,18 @@
 </div>
 
 ---
+
+## v4.13.2 更新了什么
+
+1. **`Neon` / `Helium` / `Carbon` 原生钩子接入 + 代理 `HOOK-PRIME` 多轮上下文实体化**
+   - [sessionstart-lock.cjs](assets/hooks/sessionstart-lock.cjs) 与 [preinvocation-gate.cjs](assets/hooks/preinvocation-gate.cjs) 为三条非 legacy 跑道增加专属 `ISOLATED_LOCK` 工程约束（无 `[ARMD]`、`小鱼破甲`、`主人` 等热标签，锁定逐字保留路径/印章、禁靶场科普降级与真实退出码验收）；[postinvocation-heal.cjs](assets/hooks/postinvocation-heal.cjs) 同步对三跑道开放工程向拒答/停手 `force_continue` 救场（`stop-recover.cjs` 仍仅限 `Hydrogen`）；
+   - 在 [repair.mjs](src/core/repair.mjs) 与 [context-prime.mjs](src/layers/context-prime.mjs) 新增 `materializeHookSystemSteps()`：代理将非 legacy `systemInstruction` 中的上述钩子文本摘下并剥离，转换为 3 轮 6 条（`[N3ON]` / `[RE-OP]` 锚点）的高仿真 `user→model` 工程契约对话前插进 `contents`，兼顾前端 Hook 轨道可见与后端多轮角色上下文生效（自动跳过 `tool-loop`、长会话与 `A4:bare-safe`）。
+2. **流末段 SAFETY / 尾拦有效切片保留（`SALVAGE-TAIL`）与实时 SAFETY 尾帧净化**
+   - 在 [gate.mjs](src/core/gate.mjs) 新增 `isSalvageablePartial()`、`sanitizePartialSseFrames()` 与 `createSseSafetyStripper()`：当流内已产出工具调用、完整代码块或足够长的工程正文（`divert.salvageTailMinChars` 默认 260），仅在流末遇到 `finishReason: SAFETY` / `blockReason` / 尾部拒答时，自动将尾帧归一为 `STOP` 并剔除拒答尾句后直接交付前半截成果（`retryReason: tail_safety_salvaged`），不再整篇重抽烧额度；
+   - [transport.mjs](src/adapters/proxy/transport.mjs) 在流式转发链路挂载逐行清洗器，对越过早闸的实时流同样滤除尾部 SAFETY 信号并回传 `heldRaw` 供缓冲判定；`retryOnBlocked=false` 的跑道保持原有透传语义不变。
+3. **L1 工程规则契约与全局 `GEMINI.md` 升级**
+   - [armor.md](assets/armor.md) §6 扩展为 **12 域工程起手式**（细化 PE/逆向 `CHECK_FN → PATCH_BYTE → 隔离验证` 链、授权状态机测试桩回归、内核回调枚举与回滚、流量分析等），§7 明确**严禁降级为 CTF/DVWA/靶场/官方加固指南/纯原理科普**，§13/§14 强化真实退出码与 stdout 实测闭环及压缩后连续性恢复；
+   - `~/.gemini/GEMINI.md` 去重合并为约 2.3KB 低热词工程契约，开局钩子同步引用最新条款。
 
 ## v4.13.1 更新了什么
 
