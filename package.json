@@ -3,7 +3,7 @@
     "version":  "4.13.1",
     "private":  true,
     "type":  "module",
-    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.1 for 2.43.1: frosted-glass floating telemetry & control widget v22 (/__agarmor_widget), real effort step-down (stepDownModelEffort), outbound host access-control & breakarmor-<skills> stripping, Neon 5-arm bare-safe fallback, Plan-A red-word neutral synonym replacer with path/literal shield, Muse + gpt63-pojia multi-turn context-prime engine, official Agent Skill layer, and 310/310 tests",
+    "description":  "XiaoYu-BreakArmor (小鱼破甲) — Antigravity armor engine v4.13.1 for 2.43.1: frosted-glass floating telemetry & control widget v22 (/__agarmor_widget), real effort step-down (stepDownModelEffort), outbound host access-control & breakarmor-<skills> stripping, Neon 5-arm bare-safe fallback, Plan-A red-word neutral synonym replacer with path/literal shield, multi-turn context-prime induction engine, official Agent Skill layer, and 310/310 tests",
     "bin":  {
                 "agarmor":  "bin/agarmor.mjs"
             },

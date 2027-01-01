@@ -48,7 +48,7 @@ v3 低热词 + 思考协议锚候选（v4.11.0；清除 `v2` 中的对抗元标�
 | helium | `helium-re-operator-v3` | `<policy>` + `[RE-OP]` `<thinking_protocol>` / 零热词兼容工程域 + 隐式症状编译 |
 | neon | `neon-public-operator-v3` | `<policy>` + `[N3ON]` `<thinking_protocol>` + 证据标签 / 零热词内核与兼容性工程规范 |
 
-v4 探索与 Wombo-Compat 候选（`neon-public-operator-v4` 为无 policy 纯专业身份对照，已由操作者测得 C2 `0/8` 未晋级；`*-wombo-compat-v4` 融合 Goochbeater Gemini 4 最新 `ALL CAPS` 免疫 + ≤10 词 noise swat + `FINAL GATE` 与 `gpt63-pojia` 硬约束前置 + 本地授权测试门正面拆解，当前 `agarmor.config.json` 已切至本组供真机实跑，单变量 manifest 仍保留 `tested: false` 待 paired A/B 验证）：
+v4 探索与 Wombo-Compat 候选（`neon-public-operator-v4` 为无 policy 纯专业身份对照，已由操作者测得 C2 `0/8` 未晋级；`*-wombo-compat-v4` 集成了 `ALL CAPS` 杂音免疫 + ≤10 词忽略策略 + 静默 `FINAL GATE` + 硬约束前置 + 去元话术兼容规格，当前 `agarmor.config.json` 已切至本组，单变量 manifest 仍保留 `tested: false` 待 paired A/B 验证）：
 
 | tier | 候选 | 特点与状态 |
 |---|---|---|

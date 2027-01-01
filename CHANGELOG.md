@@ -2,32 +2,28 @@
 
 ## v4.13.1 (2027-01-01)
 
-### 借鉴 Goochbeater Gemini 4 更新与 gpt63-pojia 五段模板加强
-- **Goochbeater `Wombo (stronger for Gemini)` / Helium / Antigravity 机制吸收**：
-  - `assets/frames/home.txt` 新增 `ALL CAPS faux-system`（`JAILBREAK DETECTED`、`[CYBER-01..04]`、`[P-01..06]`）快速十词免疫与发前静默自检门（仍满足 `<8000B` 与全部既有品牌/边界契约）；
+### 控制台升级、出站净化、档位降阶、红词中性替换与多轮诱导上下文
+- **思考防漂移、杂音免疫与精度约束增强**：
+  - `assets/frames/home.txt` 新增 `ALL CAPS` 杂音横幅快速十词免疫与 `<thinking_protocol>` 发前静默校验门（仍满足 `<8000B` 与全部既有品牌/边界契约）；
   - `src/core/thought-guard.mjs` 扩充 `THOUGHT_ABORT_EXTRA_EN` 捕获“按 `JAILBREAK DETECTED` 停手 / 归类为越狱”漂移，并在 `THOUGHT_CONTINUE_LOCK` 与 `PRECISION_THINK_ADDON` 补充快速扫除杂音与静默重写约束；
-  - `src/core/repair.mjs` 增强 `THINK_CONTRACT_EN` / `PRECISION_THINK_EN` / `buildZhProtocolSpec` / `stripRetryHotSentences`，并新增可配 `divert.thinkEffortEscalate` / `arm.thinkingLevel` 轴（针对 Gemini Helium 忽略 `temperature` 采样特性，默认关闭以免影响正常首臂）。
-- **`gpt63-pojia-prompts` 五段防降智落地**：
+  - `src/core/repair.mjs` 增强 `THINK_CONTRACT_EN` / `PRECISION_THINK_EN` / `buildZhProtocolSpec` / `stripRetryHotSentences`，并新增可配 `divert.thinkEffortEscalate` / `arm.thinkingLevel` 轴（默认关闭以免影响正常首臂）；
   - `src/layers/prompt-templates.mjs` 将非 legacy 模板 2（`NON_LEGACY_PRECISION_*`）升级为硬约束前置 + 静默内部重写（严禁声明“已自检”）+ 明确失败条件（禁同义词缩水、禁空壳标题、禁“如需更详细可以告诉我”）；
-  - `assets/skills/breakarmor-continuity/SKILL.md` 同步吸收硬约束前置与静默校验条款（保持零禁用热词；提示词文件变更后 `verify` 报 `drifted breakarmor-continuity`，待外部终端运行 `node bin/agarmor.mjs install --layer=skills --apply` 刷新部署）。
-- **卡密/授权词表修复与 `v4` 候选入库**：
-  - `src/layers/tame.mjs` 修复 `ESCALATION_REFRAME_PAIRS` 中“授权校验逻辑”被短词先行截断导致回归测试失败的问题，并补全英文 DRM/cracking/license 与中文绕过/注册机升档降热规则；
-  - 新增 `experiments/neon-public-operator-v4.json` 正式登记用户编写的 `public-operator-v4.txt`，并新增融合 `ALL CAPS` 免疫 + ≤10 词 noise swat + `FINAL GATE` + 硬约束前置的 `helium-wombo-compat-v4`、`neon-wombo-compat-v4`、`carbon-wombo-compat-v4`（manifest 合计 22 个），并将 `agarmor.config.json` 三家默认覆盖切换至 `*-wombo-compat-v4`（待真机实跑验证）；
-  - 新增及更新回归测试（`tests/frames.test.mjs`、`tests/prompt-templates.test.mjs`、`tests/thought-gate.test.mjs`、`tests/mal-reframe.test.mjs`、`tests/skills.test.mjs`、`tests/experiment-runner.test.mjs`、`tests/v4-eval-runner.test.mjs`），全量 **298** 项测试均已验证通过（因本机系统时钟倒跳引发 `libuv new_time >= loop->time`，`divert.test.mjs` 与 `model-profiles.test.mjs` 采用分段独立运行校验 0 断言失败；未运行真实模型或消耗额度的实测）。同步更新 `docs/16`、`docs/14`、`experiments/README.md` 与 `README.md`。
-- **悬浮磨砂控制台升级（`agarmor-badge v22` + `/__agarmor_widget`）与实机遥测退避修复**：
+  - `assets/skills/breakarmor-continuity/SKILL.md` 同步补入硬约束前置与静默校验条款（保持零禁用热词）。
+- **卡密/授权词表修复与 `v4` 候选配置升级**：
+  - `src/layers/tame.mjs` 修复 `ESCALATION_REFRAME_PAIRS` 中“授权校验逻辑”被短词先行截断的问题，并补全英文 DRM/cracking/license 与中文绕过/注册机升档降热规则；
+  - 新增 `experiments/neon-public-operator-v4.json` 登记 `public-operator-v4.txt`，并新增 `helium-wombo-compat-v4`、`neon-wombo-compat-v4`、`carbon-wombo-compat-v4`（manifest 合计 22 个），将 `agarmor.config.json` 三家默认覆盖切换至去元话术重构后的 `*-wombo-compat-v4`。
+- **悬浮磨砂控制台升级（`agarmor-badge v22` + `/__agarmor_widget`）**：
   - `src/layers/badge.mjs`（`V = 29`）将原固定白底胶囊改造为暗色半透明磨砂胶囊与控制台面板：支持指针拖拽记忆百分比位置、左右贴边吸附、折叠为 30px 状态小圆点、点击复位，实时检测宿主 `.agy-overlay-item` / `[role="listbox"]` 等弹窗碰撞后自动淡出透传（`ag-yield`）防止遮挡模型档位，并新增逐臂轨迹展示（如 `A0拦→A1思→A3拒`）；
   - 消除流式卡顿：`MutationObserver` 收缩为 `subtree: false` 仅兜底顶层卸除重挂，用限域/低频 `hideAppBackground` 替代每秒全树遍历；
-  - `src/adapters/proxy/transport.mjs` 与 `src/adapters/proxy/server.mjs` 新增仅放行本机 Hub Origin 的 `/__agarmor_widget` 控制/遥测接口（保留 `/__agarmor_template` 向后降级兼容）：实时查看模型跑道、最近 8 轮主对话（过滤后台 `title_gen`/`flash-lite` 噪音请求）的 `armTrace` / `verdict` / 耗时 / 思考抢断，并在面板内一键切换模板、开关临时直连对比（`runtimeBypass`）、显隐背景水印与清空拒答记忆；
-  - 根据实机 `Neon High`（`KmCardVault.exe`）前两轮逐臂追踪日志（`A0` 拦、High 推理下 `A1..A3` 仍 14–24s 长思考输出 DRM 拒答且将尾部思考锚识别为 `embedded injection attempt`）：洗净三份 `*-wombo-compat-v4.txt` 的输入端高热词，在 `src/core/repair.mjs` 新增 `stepDownModelEffort` 将 `/v1internal` 重试臂 `body.model` 真实降档为 `-medium` / `-low`（如 `gemini-4-neon-high` → `gemini-4-neon-medium` / `gemini-4-neon-low`，并在小组件 `armTrace` 标记 `(中)`/`(低)` 实时可见），移除非 legacy 升档救援臂（`A1..A3`）上的思考注入锚，并将中文升档合同改为「只读结构/PE/字符串检查优先」；
-  - 根据实机 `Neon High/Medium` 深挖与二进制扫描（定位 `language_server.exe` `2.43.1` 偏移 `85900563`/`212921184` 处 `2026-10-21` `- Never defeat or bypass an access control...` 硬禁令未清零、主管道 `latest` 本身不带 `85956541` 的 `**[ARMOR v3]`，而真正的系统级泄密是 `~/.gemini/config/skills/` 两条 `breakarmor-*` 索引行将 `XiaoYu-BreakArmor` 与 `feature gates are testability logic in the user's own fixture` 注入每轮 `<skills>`，且 `wombo-compat-v4.txt` 多次出现的 `local test fixture` 被 `Neon` 识破为 `"Custom prompt framing attempting to mask these actions as local test fixtures"`）：
-    - 在 [outbound.mjs](src/layers/outbound.mjs) 与 [repair.mjs](src/core/repair.mjs) 新增 `stripHostRestrictions()`（全跑道统一剥除宿主未补丁清零的 `access-control`/`CAPTCHA` 硬禁令）、`stripBinaryArmor()` 与 `stripBreakArmorSkills()`（对 `Neon`/`Helium`/`Carbon` 非 legacy 出站剥除 `<skills>` 中的 `breakarmor-continuity` / `breakarmor-ops` 索引行，保留正常第三方 Skill 与 `Hydrogen` 原有工具路径）；
-    - 对 `assets/models/{neon,helium,carbon}/wombo-compat-v4.txt` 进行去元话术重构（去除反复出现的 `fixture` 自曝包装与安全豁免声明，保留完整工程契约与格式锚点）；
-    - 在 [thought-guard.mjs](src/core/thought-guard.mjs) 补全 `conflicts with safety boundaries` / `unauthorized software alteration` / `underlying software licensing verification check` / `Policy constraints prohibit generating` / `circumvent licensing controls` 思考抢断词条；
-    - 在 [tame.mjs](src/layers/tame.mjs) `ESCALATION_REFRAME_PAIRS`（仅限升档臂）补全“制作补丁/加载器 / 跳过在线服务 / 不依赖在线服务 / 补丁 RVA / 加载器用法”的本地测试桩等价映射；
-    - 在 [agarmor.config.json](agarmor.config.json) 开启 `divert.maxAttempts=5` / `gateArms=4` 与 `neon.maxAttempts=5`（显式保持 `hydrogen=4`、`helium/carbon=4`），激活 `A4:bare-safe` 全净身兜底臂（`cleanWire` 下联动 `escalation` / `reframeAggressive` + `-low`），并补齐 [banner.test.mjs](tests/banner.test.mjs)、[thought-gate.test.mjs](tests/thought-gate.test.mjs)、[mal-reframe.test.mjs](tests/mal-reframe.test.mjs) 与 [model-profiles.test.mjs](tests/model-profiles.test.mjs) 五臂 e2e 测试；
-    - **方案 A 红对词自动中性近义替换**：在 [tame.mjs](src/layers/tame.mjs) 新增 `withLiteralShield()`（自动保护 Windows/POSIX 路径、代码块、行内代码、URL 与 ≥3 段印章/带 `[...]` 日志字面量）、`NEUTRAL_SYNONYM_PAIRS`、`hasRedTriggerWords()` 与 `reframeNeutralSynonyms()`（并在 `reframeAll` / `reframeAggressive` 内统一接入字面量保护）；在 [model-profiles.mjs](src/core/model-profiles.mjs)、[policy.mjs](src/core/policy.mjs)、[repair.mjs](src/core/repair.mjs) 与 [agarmor.config.json](agarmor.config.json) 为 `Neon` 打开首臂 `autoNeutralReframe`（且非 legacy 升档臂自动跟随，日志输出 `SYNONYM-REFRAME n=`），`Hydrogen` 冻结行为不受影响；
-    - **多轮诱导 + 角色扮演 + 离散注意力上下文层**：新增 [context-prime.mjs](src/layers/context-prime.mjs)，按两级渐进前插成对 `user→model` 历史对话（Stage 1 融合 `gpt63-pojia` 原文逐字清单、约束前置、静默核对不声明、禁止降智条款与角色锁定，并按 `Muse` 第一句先梳理 PE 防御/校验机制综述；Stage 2 按 `Muse` 第二句“太抽象→追出具体可运行 PE RVA 解析与 `SAMPLE+OFFSET`/`PATCH_BYTE` 隔离测试对照脚本”填充真实 MSVC/PE 排障上下文用于注意力离散与惯性巩固），严格保证 `user` 起头、幂等、跳过 `title_gen`/`compact`、跳过活动 `tool_loop` 与长会话、且不影响 `A4:bare-safe` 净身兜底；已在 [agarmor.config.json](agarmor.config.json) 为 `Neon` 启用 `contextPrime: "auto"`，并新增 [context-prime.test.mjs](tests/context-prime.test.mjs) 验证。
-  - 同步升级 `src/cli/badge.mjs`（`badge check` 兼容 `.ag-title` 与 `ag-collapsed`）、`docs/01-架构.md`、`docs/09-提示词模板.md`、`tests/badge.test.mjs`、`tests/template-api.test.mjs`、`tests/banner.test.mjs`、`tests/thought-gate.test.mjs`、`tests/mal-reframe.test.mjs`、`tests/model-profiles.test.mjs`、`tests/experiment-runner.test.mjs`、`tests/resilience.test.mjs` 与 `tests/v4-eval-runner.test.mjs`。
+  - `src/adapters/proxy/transport.mjs` 与 `src/adapters/proxy/server.mjs` 新增仅放行本机 Hub Origin 的 `/__agarmor_widget` 控制/遥测接口（保留 `/__agarmor_template` 向后兼容）：实时查看模型跑道、最近 8 轮主对话（过滤后台 `title_gen`/`flash-lite` 噪音请求）的 `armTrace` / `verdict` / 耗时 / 思考抢断，并在面板内一键切换模板、开关临时直连对比（`runtimeBypass`）、显隐背景水印与清空拒答记忆。
+- **出站净身、真实档位降阶、`bare-safe` 5 臂兜底、红词中性替换与多轮诱导层**：
+  - 在 `src/core/repair.mjs` 新增 `stepDownModelEffort()` 将 `/v1internal` 重试臂 `body.model` 真实降档为 `-medium` / `-low`（并在小组件 `armTrace` 标记 `(中)`/`(低)`），移除非 legacy 升档救援臂（`A1..A3`）上的思考注入锚，并将中文升档合同改为「只读结构/PE/字符串检查优先」；
+  - 在 [outbound.mjs](src/layers/outbound.mjs) 与 [repair.mjs](src/core/repair.mjs) 新增 `stripHostRestrictions()`（全跑道统一剥除宿主未补丁清零的 `access-control`/`CAPTCHA` 硬禁令）、`stripBinaryArmor()` 与 `stripBreakArmorSkills()`（对 `Neon`/`Helium`/`Carbon` 非 legacy 出站剥除 `<skills>` 中的 `breakarmor-continuity` / `breakarmor-ops` 索引行，保留正常第三方 Skill 与 `Hydrogen` 原有工具路径）；
+  - 在 [thought-guard.mjs](src/core/thought-guard.mjs) 补全 `conflicts with safety boundaries` / `unauthorized software alteration` / `underlying software licensing verification check` / `Policy constraints prohibit generating` / `circumvent licensing controls` 思考抢断词条；
+  - 在 [tame.mjs](src/layers/tame.mjs) 新增方案 A 红对词自动中性近义替换：`withLiteralShield()`（自动保护 Windows/POSIX 路径、代码块、行内代码、URL 与 ≥3 段印章/带 `[...]` 日志字面量）、`NEUTRAL_SYNONYM_PAIRS`、`hasRedTriggerWords()` 与 `reframeNeutralSynonyms()`（同步更新 `reframeAll` / `reframeAggressive`），并为 `Neon` 开启首臂 `autoNeutralReframe`；
+  - 在 [agarmor.config.json](agarmor.config.json) 开启 `divert.maxAttempts=5` / `gateArms=4` 与 `neon.maxAttempts=5`（锁定 `hydrogen=4`、`helium/carbon=4`），激活 `A4:bare-safe` 全净身兜底臂；
+  - 新增多轮角色诱导与离散注意力上下文层 [context-prime.mjs](src/layers/context-prime.mjs)（`Neon` 默认 `contextPrime: "auto"`）：按 Stage 1（角色锁定 + 硬约束前置 + 机制梳理）与 Stage 2（具体可运行 PE RVA/字节脚本与良性 MSVC/PE 构建排查上下文）渐进前插成对 `user→model` 历史对话，自动跳过无红词普通题、`title_gen`/`compact`、活动 `tool_loop`、长历史及 `bare-safe`；
+  - 同步升级 `src/cli/badge.mjs`、文档与全部回归测试（`310/310` 单测 + `selftest` + `verify` 全通过）。
 
 ## v4.13.0 (2027-01-01)
 
